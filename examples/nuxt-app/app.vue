@@ -19,5 +19,7 @@ const { toggle, state } = useGoya24();
         {{ state.ready ? "آماده" : "در حال بارگذاری" }} · {{ state.open ? "باز" : "بسته" }}</small
       >
     </p>
+    <!-- The messenger in a block of the page: registered by the module, no import. -->
+    <Goya24Inline :style="{ maxWidth: '480px' }" :look="{ radius: 16, font: 'default' }" />
   </main>
 </template>

@@ -1,4 +1,4 @@
-import { addPlugin, createResolver, defineNuxtModule } from "@nuxt/kit";
+import { addComponent, addPlugin, createResolver, defineNuxtModule } from "@nuxt/kit";
 import type { MessengerOptions } from "@goya24/messenger";
 
 export type ModuleOptions = Partial<MessengerOptions>;
@@ -53,5 +53,7 @@ export default defineNuxtModule<ModuleOptions>({
     // On the server as well as in the browser: a page that calls useGoya24()
     // is rendered on the server first, and it used to find no plugin there.
     addPlugin({ src: resolver.resolve("./runtime/plugin") });
+    // The messenger in a block of the page, as <Goya24Inline> anywhere.
+    addComponent({ name: "Goya24Inline", filePath: resolver.resolve("./runtime/inline") });
   },
 });

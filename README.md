@@ -21,9 +21,9 @@
 
 | Package                                   | For                     | Size (min+br) |
 | ----------------------------------------- | ----------------------- | ------------- |
-| [`@goya24/messenger`](packages/messenger) | Any site, any framework | ~1.8 kB       |
-| [`@goya24/react`](packages/react)         | React **and Next.js**   | ~1.1 kB       |
-| [`@goya24/vue`](packages/vue)             | Vue 3                   | ~0.6 kB       |
+| [`@goya24/messenger`](packages/messenger) | Any site, any framework | ~2.3 kB       |
+| [`@goya24/react`](packages/react)         | React **and Next.js**   | ~1.3 kB       |
+| [`@goya24/vue`](packages/vue)             | Vue 3                   | ~0.8 kB       |
 | [`@goya24/nuxt`](packages/nuxt)           | Nuxt 3                  | module        |
 
 All four share one version line. The wrappers are thin: everything they do, `@goya24/messenger` does, and the messenger itself is served by goya24 — the SDK never carries a copy of the UI, so a fix on the server reaches every site without a redeploy.
@@ -228,15 +228,91 @@ A key you leave out keeps its value; `null` hands it back. What decides, each ov
 
 In React the `launcher`, `alignment` and `padding` props do this: change one and the messenger that is already there moves, with no reload. `useGoya24().update()` does it from any component under the provider, and in Vue `useGoya24().update()` from any component.
 
+### In a block of the page
+
+The messenger can sit in a block of your page instead of its corner — your help page, a contact section, under a product: open, filling the block, with no bubble and no close or expand button. It is the same messenger and the same frame, moved.
+
+```ts
+const messenger = load({ key: "d24_pk_…" });
+messenger.mount(document.getElementById("help")!, {
+  radius: 16,
+  accent: "#7a4a2a",
+  font: "lalezar",
+});
+// or by selector: messenger.mount("#help")
+
+// Later, when the block goes:
+messenger.unmount();
+```
+
+React, Vue and Nuxt have a component for it, which renders the block, mounts it, restyles it when its `look` changes and unmounts it when it goes:
+
+```tsx
+// React / Next.js — in an app that renders <Goya24 /> or <Goya24Provider>
+import { Goya24Inline } from "@goya24/react";
+
+<Goya24Inline className="help-chat" look={{ radius: 16, accent: "#7a4a2a", font: "lalezar" }} />;
+```
+
+```vue
+<!-- Vue 3 (with the plugin); in Nuxt it is there without the import -->
+<script setup lang="ts">
+import { Goya24Inline } from "@goya24/vue";
+</script>
+
+<template>
+  <Goya24Inline class="help-chat" :look="{ radius: 16, accent: '#7a4a2a', font: 'lalezar' }" />
+</template>
+```
+
+- **`mount(target, look?)`** takes an element that is in the page, or a CSS selector that finds one; anything else is refused with a console warning. The frame fills the element, 100% × 100%. An element less than 240px tall (a plain `div` has no height of its own) gets a frame of at least 600px. The components give their block `height: 600px` unless you give it one (`style`, or `height={null}` / `:height="null"` to leave it to your stylesheet), so the page does not jump when the messenger arrives.
+- **Calling `mount()` again on the same element with a new look** restyles it where it is, without reloading. The components do this when `look` changes, comparing by value, so a look written inline is not resent on every render.
+- **`unmount()`** gives the block back: the messenger goes to the first `[data-goya24-inline]` element on the page if there is one, else to its corner. An element that leaves the page gives the frame back by itself; call `unmount()` anyway when yours goes (the components do), so the next page does not keep the claim.
+- **While it is in a block**, `close()` and `toggle()` do nothing and `getState().inline` is `true`.
+- **Moving the frame can reload it** — in browsers without `Element.moveBefore` (Chrome 133+ has it). It is the same visitor in the same conversations. The SDK's `ready` has already resolved for the page and does not fire again.
+- Like every other call, `mount()` and `unmount()` are queued until the messenger's script has loaded.
+
+**One block per page.** A page has one messenger — one visitor, one connection, one sound for a reply — and so one block. The last `mount()` wins: a second `<Goya24Inline>` takes the messenger from the first, and the first one going later does not take it back. Two blocks at once are not supported. An element given to `mount()` also wins over any element marked `data-goya24-inline`.
+
+The **look** is `mount()`'s second argument, and the `look` prop of the components:
+
+| Field             | Value                             | What it changes                                                                                                                                                                                  | On the element                               |
+| ----------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| `radius`          | number, 0–28                      | The card's corners, in px (rounded and held to 0–28).                                                                                                                                            | `data-goya24-radius="16"`                    |
+| `followUps`       | `false`                           | Hides the suggested next questions under the agent's answers.                                                                                                                                    | `data-goya24-follow-ups="none"`              |
+| `accent`          | CSS colour                        | The brand colour: the visitor's bubbles, the send button.                                                                                                                                        | `data-goya24-accent`                         |
+| `header`          | CSS colour, or `[colour, colour]` | The header: one colour, or two for a gradient from the start side.                                                                                                                               | `data-goya24-header="#1f2a44, #4a2c1a"`      |
+| `background`      | CSS colour                        | Behind the conversation.                                                                                                                                                                         | `data-goya24-background`                     |
+| `title`           | string                            | The header's name, in place of the agent's.                                                                                                                                                      | `data-goya24-title`                          |
+| `subtitle`        | string                            | The line under the title, while nobody is typing.                                                                                                                                                | `data-goya24-subtitle`                       |
+| `avatar`          | `https://…` or `data:image/…` URL | The header's picture.                                                                                                                                                                            | `data-goya24-avatar`                         |
+| `greeting`        | string                            | The first words, in place of the workspace's greeting.                                                                                                                                           | `data-goya24-greeting`                       |
+| `greetingStyle`   | `"bubble"`                        | The greeting as the agent's first message rather than a heading.                                                                                                                                 | `data-goya24-greeting-style="bubble"`        |
+| `suggestionStyle` | `"chips"`                         | The starting questions as short chips.                                                                                                                                                           | `data-goya24-suggestion-style="chips"`       |
+| `restart`         | string, or `true`                 | A button in the header that starts a new conversation: its label, or `true` for the default label.                                                                                               | `data-goya24-restart` (empty: default label) |
+| `placeholder`     | string                            | The composer's placeholder.                                                                                                                                                                      | `data-goya24-placeholder`                    |
+| `send`            | `"label"`                         | A send button that says so, beside the box, instead of an arrow in it.                                                                                                                           | `data-goya24-send="label"`                   |
+| `attachments`     | `false`                           | No paperclip.                                                                                                                                                                                    | `data-goya24-attachments="none"`             |
+| `voice`           | `false`                           | No microphone.                                                                                                                                                                                   | `data-goya24-voice="none"`                   |
+| `font`            | font slug, or `"default"`         | A font from your workspace's library, by the slug shown under the font picker in _Settings → Messenger → Font_ — `font: "lalezar"`, say. `font: "default"` is the messenger's own built-in font. | `data-goya24-font="lalezar"`                 |
+
+Every field is optional; one you leave out keeps the workspace's choice from _Settings → Messenger_. goya24 checks every value again — a colour must parse, a picture must be https or an image `data:` URL — and draws text as text. Strings are cut at 300 characters (`avatar` at 20,000). A value of the wrong shape (a number for `title`, `"16px"` for `radius`) is left out with a warning in the console; the other fields still apply.
+
+**Without code:** mark the element with `data-goya24-inline`, and write the look as the attributes in the last column — `<div data-goya24-inline data-goya24-radius="16" data-goya24-font="lalezar"></div>`. `data-goya24-suggestions="none"` there also hides the starting questions. Where both say something, the object given to `mount()` wins over the element's attributes.
+
+The look does not include the starting questions: those stay as the workspace set them. The loader's own `update({ suggestions })` replaces them for a page; this SDK's `update()` does not carry `suggestions` yet.
+
 ### `Messenger`
 
 | Member                            | What it does                                                             |
 | --------------------------------- | ------------------------------------------------------------------------ |
-| `open()` / `close()` / `toggle()` | Show or hide the panel.                                                  |
+| `open()` / `close()` / `toggle()` | Show or hide the panel. In a block, `close()` and `toggle()` do nothing. |
 | `identify(user)`                  | Tell the messenger who is signed in. Safe before it is ready.            |
 | `update(options)`                 | Move it, or hide and show our launcher, without a reload. See above.     |
+| `mount(target, look?)`            | Put it in a block of the page, with a look of its own. See above.        |
+| `unmount()`                       | Give the block back: to a `data-goya24-inline` element, else the corner. |
 | `on(event, handler)`              | Listen; returns the unsubscribe function.                                |
-| `getState()`                      | `{ ready, open, unread }` right now.                                     |
+| `getState()`                      | `{ ready, open, unread, inline }` right now.                             |
 | `ready`                           | A promise that resolves once the messenger has booted. It never rejects. |
 | `destroy()`                       | Remove the messenger. `load()` may be called again afterwards.           |
 

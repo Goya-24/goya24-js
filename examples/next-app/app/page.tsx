@@ -11,7 +11,7 @@ export default function Page() {
       </p>
       <SupportButton />
       <p>
-        <Link href="/account">حساب کاربری</Link>
+        <Link href="/account">حساب کاربری</Link> · <Link href="/help">راهنما</Link>
       </p>
     </main>
   );

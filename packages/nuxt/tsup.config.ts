@@ -11,9 +11,9 @@ export default defineConfig([
     external: ["@nuxt/kit", "@nuxt/schema", "nuxt"],
   },
   {
-    // The plugin runs inside the Nuxt app, which bundles it itself; it only
-    // needs to be plain JavaScript next to the module.
-    entry: { "runtime/plugin": "src/runtime/plugin.ts" },
+    // The plugin and the component run inside the Nuxt app, which bundles
+    // them itself; they only need to be plain JavaScript next to the module.
+    entry: { "runtime/plugin": "src/runtime/plugin.ts", "runtime/inline": "src/runtime/inline.ts" },
     format: ["esm"],
     sourcemap: true,
     target: "es2020",
