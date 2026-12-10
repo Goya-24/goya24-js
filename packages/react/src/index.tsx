@@ -6,10 +6,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import {
   load,
+  type BlockLook,
   type Messenger,
   type MessengerOptions,
   type UpdateOptions,
@@ -18,6 +20,7 @@ import {
 
 export type {
   Alignment,
+  BlockLook,
   Locale,
   Messenger,
   MessengerEvent,
@@ -53,6 +56,14 @@ export interface Goya24Handle {
    * props do the same from where the messenger is mounted.
    */
   update: (options: UpdateOptions) => void;
+  /**
+   * Put the messenger in an element of the page, open and filling it,
+   * instead of its corner — `<Goya24Block />` does this for you. `look`
+   * gives that block its own colours, words and font.
+   */
+  mount: (target: Element | string, look?: BlockLook) => void;
+  /** Send the messenger back from the block `mount()` put it in. */
+  unmount: (target?: Element | string) => void;
   /** Whether the messenger has booted. */
   ready: boolean;
   isOpen: boolean;
@@ -109,6 +120,10 @@ function useMessenger(props: Goya24Props): Goya24Handle {
   // what changed since.
   const appliedLayout = useRef<typeof layout | null>(null);
   const initialUser = useRef(user);
+  // A child's effects run before its provider's, so a <Goya24Block> under
+  // the provider asks for the messenger before the provider has loaded it.
+  // Those calls wait here and run, in order, once it has.
+  const waiting = useRef<Array<(instance: Messenger) => void>>([]);
 
   useEffect(() => {
     const now = latestLayout.current;
@@ -128,6 +143,7 @@ function useMessenger(props: Goya24Props): Goya24Handle {
     const instance = load(options);
     messenger.current = instance;
     appliedLayout.current = now;
+    for (const call of waiting.current.splice(0)) call(instance);
     const known = instance.getState();
     setReady(known.ready);
     setOpen(known.open);
@@ -196,10 +212,20 @@ function useMessenger(props: Goya24Props): Goya24Handle {
   const toggle = useCallback(() => messenger.current?.toggle(), []);
   const identify = useCallback((who: User) => messenger.current?.identify(who), []);
   const update = useCallback((options: UpdateOptions) => messenger.current?.update(options), []);
+  const mount = useCallback((target: Element | string, look?: BlockLook) => {
+    const call = (instance: Messenger) => instance.mount(target, look);
+    if (messenger.current) call(messenger.current);
+    else waiting.current.push(call);
+  }, []);
+  const unmount = useCallback((target?: Element | string) => {
+    const call = (instance: Messenger) => instance.unmount(target);
+    if (messenger.current) call(messenger.current);
+    else waiting.current.push(call);
+  }, []);
 
   return useMemo(
-    () => ({ open, close, toggle, identify, update, ready, isOpen, unreadCount }),
-    [open, close, toggle, identify, update, ready, isOpen, unreadCount],
+    () => ({ open, close, toggle, identify, update, mount, unmount, ready, isOpen, unreadCount }),
+    [open, close, toggle, identify, update, mount, unmount, ready, isOpen, unreadCount],
   );
 }
 
@@ -238,4 +264,64 @@ export function useGoya24(): Goya24Handle {
     throw new Error("useGoya24() must be used under a <Goya24Provider>.");
   }
   return handle;
+}
+
+export interface Goya24BlockProps {
+  /** The block's own colours, words and font, over the workspace's look. */
+  look?: BlockLook;
+  className?: string;
+  /** Give the block a height and the messenger fills it; without one it is 600px tall. */
+  style?: CSSProperties;
+  id?: string;
+}
+
+/**
+ * The messenger inside the page instead of over it: a `<div>` the messenger
+ * sits in, open and filling it, with no bubble in the corner — a campaign
+ * landing's chat section, the FAQ's "still stuck?" block.
+ *
+ * Render it under a `Goya24Provider`. One messenger per page: of two blocks,
+ * the one rendered last has it, and when it goes the messenger goes back to
+ * its corner (or to a block marked `data-goya24-inline`).
+ *
+ * ```tsx
+ * <Goya24Block
+ *   style={{ height: 560 }}
+ *   look={{ accent: "#7b4a2c", title: "مشاوره آموزشی", greetingStyle: "bubble", font: "lalezar" }}
+ * />
+ * ```
+ */
+export function Goya24Block({ look, className, style, id }: Goya24BlockProps) {
+  const handle = useContext(Goya24Context);
+  const element = useRef<HTMLDivElement>(null);
+  const latestLook = useRef(look);
+  latestLook.current = look;
+  const mount = handle?.mount;
+  const unmount = handle?.unmount;
+
+  // In while rendered, out when it goes.
+  useEffect(() => {
+    const el = element.current;
+    if (!el) return;
+    if (!mount || !unmount) {
+      console.warn("@goya24/react: <Goya24Block> needs a <Goya24Provider> above it.");
+      return;
+    }
+    mount(el, latestLook.current);
+    return () => unmount(el);
+  }, [mount, unmount]);
+
+  // A new look for the same block is mount() again: the messenger is told,
+  // and stays where it is rather than leaving the block and coming back. A
+  // look written inline in JSX is a new object every render; what it says
+  // is what counts.
+  const said = look ? JSON.stringify(look) : "";
+  const lastSaid = useRef(said);
+  useEffect(() => {
+    if (said === lastSaid.current) return;
+    lastSaid.current = said;
+    if (element.current && mount) mount(element.current, latestLook.current);
+  }, [said, mount]);
+
+  return <div ref={element} className={className} style={style} id={id} />;
 }

@@ -7,17 +7,23 @@ import type {
   MessengerOptions,
   MessengerState,
 } from "@goya24/messenger";
-import { createGoya24, useGoya24 } from "./index";
+import { createGoya24, Goya24Block, useGoya24 } from "./index";
 
 function fakeMessenger() {
   const handlers = new Map<MessengerEvent, Set<(detail: unknown) => void>>();
-  const state: MessengerState = { ready: false, open: false, unread: 0 };
+  const state: MessengerState = { ready: false, open: false, unread: 0, inline: false };
   const messenger: Messenger & { emit: (event: MessengerEvent, detail?: unknown) => void } = {
     open: vi.fn(),
     close: vi.fn(),
     toggle: vi.fn(),
     identify: vi.fn(),
     update: vi.fn(),
+    mount: vi.fn(() => {
+      state.inline = true;
+    }),
+    unmount: vi.fn(() => {
+      state.inline = false;
+    }),
     destroy: vi.fn(),
     getState: () => ({ ...state }),
     ready: Promise.resolve(),
@@ -147,7 +153,12 @@ describe("the handle", () => {
     wrapper.vm.$goya24.update({ launcher: true });
     expect(messenger.open).not.toHaveBeenCalled();
     expect(messenger.update).not.toHaveBeenCalled();
-    expect(wrapper.vm.$goya24.state.value).toEqual({ ready: false, open: false, unread: 0 });
+    expect(wrapper.vm.$goya24.state.value).toEqual({
+      ready: false,
+      open: false,
+      unread: 0,
+      inline: false,
+    });
   });
 
   it("update() moves the messenger already there, including from a setup() before mount", () => {
@@ -170,5 +181,61 @@ describe("the handle", () => {
     expect(messenger.update).toHaveBeenLastCalledWith({ launcher: null });
     expect(load).toHaveBeenCalledOnce();
     wrapper.unmount();
+  });
+});
+
+describe("<Goya24Block>", () => {
+  const Page = defineComponent({
+    props: { accent: { type: String, default: "#111" }, block: { type: Boolean, default: true } },
+    setup(props) {
+      const { state } = useGoya24();
+      return () =>
+        h("main", [
+          props.block
+            ? h(Goya24Block, {
+                id: "chat",
+                style: "height: 560px",
+                look: { accent: props.accent, font: "lalezar" },
+              })
+            : null,
+          h("output", state.value.inline ? "inline" : "corner"),
+        ]);
+    },
+  });
+
+  it("puts the messenger in its div with the look, and says so in state", async () => {
+    const wrapper = mount(Page, {
+      global: { plugins: [createGoya24({ key: "d24_pk_abc" })] },
+    });
+    const block = wrapper.find("#chat").element;
+    expect(block.tagName).toBe("DIV");
+    expect(block.getAttribute("style")).toContain("height: 560px");
+    expect(messenger.mount).toHaveBeenCalledWith(block, { accent: "#111", font: "lalezar" });
+    await nextTick();
+    expect(wrapper.find("output").text()).toBe("inline");
+  });
+
+  it("sends a new look to the same block without leaving it, and gives the messenger back when it goes", async () => {
+    const wrapper = mount(Page, {
+      global: { plugins: [createGoya24({ key: "d24_pk_abc" })] },
+    });
+    const block = wrapper.find("#chat").element;
+
+    await wrapper.setProps({ accent: "#111" });
+    expect(messenger.mount).toHaveBeenCalledOnce();
+    await wrapper.setProps({ accent: "#222" });
+    expect(messenger.mount).toHaveBeenLastCalledWith(block, { accent: "#222", font: "lalezar" });
+    expect(messenger.unmount).not.toHaveBeenCalled();
+
+    await wrapper.setProps({ block: false });
+    expect(messenger.unmount).toHaveBeenCalledWith(block);
+    expect(wrapper.find("output").text()).toBe("corner");
+    expect(messenger.destroy).not.toHaveBeenCalled();
+  });
+
+  it("says what it needs without the plugin", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mount(Goya24Block);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("createGoya24"));
   });
 });

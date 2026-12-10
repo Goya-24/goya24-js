@@ -33,6 +33,8 @@ const { open, state } = useGoya24();
 </script>
 ```
 
+The messenger in a section of a page instead of its corner: `<Goya24Block style="height: 560px" :look="{ accent: '#7b4a2c', font: 'lalezar' }" />` in any template, no import needed. It renders its `<div>` on the server and the messenger moves into it in the browser.
+
 `useGoya24()` works in any component, including while the page is rendered on the server. The messenger itself only ever loads in the browser; on the server the handle does nothing and `state` says not ready yet. Without a key the messenger never loads, the browser console says so once, and the page still renders.
 
 Full documentation in the [repository README](https://github.com/Goya-24/goya24-js#readme).

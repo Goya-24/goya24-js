@@ -81,8 +81,10 @@ describe("the plugin, in the browser", () => {
       handle.open();
       handle.update({ launcher: false });
       handle.identify({ email: "s@example.com" });
+      handle.mount("#chat", { accent: "#000" });
+      handle.unmount();
     }).not.toThrow();
-    expect(handle.state.value).toEqual({ ready: false, open: false, unread: 0 });
+    expect(handle.state.value).toEqual({ ready: false, open: false, unread: 0, inline: false });
     expect(createGoya24).not.toHaveBeenCalled();
   });
 

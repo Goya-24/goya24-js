@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 const addPlugin = vi.fn();
+const addComponent = vi.fn();
 vi.mock("@nuxt/kit", () => ({
+  addComponent,
   defineNuxtModule: (definition: unknown) => definition,
   createResolver: () => ({ resolve: (path: string) => `/resolved/${path}` }),
   addPlugin,
@@ -31,6 +33,12 @@ describe("the module's setup()", () => {
     // No `mode`: the plugin runs on the server too, so a page that calls
     // useGoya24() still finds it while being rendered there.
     expect(addPlugin).toHaveBeenCalledWith({ src: "/resolved/./runtime/plugin" });
+    // <Goya24Block> in any template, without an import.
+    expect(addComponent).toHaveBeenCalledWith({
+      name: "Goya24Block",
+      export: "Goya24Block",
+      filePath: "@goya24/vue",
+    });
   });
 
   it("declares every field the environment may set, even the ones nuxt.config leaves out", async () => {

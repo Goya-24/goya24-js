@@ -1,7 +1,7 @@
 import * as react from 'react';
-import { ReactNode } from 'react';
-import { MessengerOptions, User, UpdateOptions } from '@goya24/messenger';
-export { Alignment, Locale, Messenger, MessengerEvent, MessengerEvents, MessengerOptions, MessengerState, Theme, UpdateOptions, User } from '@goya24/messenger';
+import { CSSProperties, ReactNode } from 'react';
+import { MessengerOptions, BlockLook, User, UpdateOptions } from '@goya24/messenger';
+export { Alignment, BlockLook, Locale, Messenger, MessengerEvent, MessengerEvents, MessengerOptions, MessengerState, Theme, UpdateOptions, User } from '@goya24/messenger';
 
 interface Goya24Props extends Omit<MessengerOptions, "key"> {
     /** The workspace's public key, from Settings → Install. */
@@ -26,6 +26,14 @@ interface Goya24Handle {
      * props do the same from where the messenger is mounted.
      */
     update: (options: UpdateOptions) => void;
+    /**
+     * Put the messenger in an element of the page, open and filling it,
+     * instead of its corner — `<Goya24Block />` does this for you. `look`
+     * gives that block its own colours, words and font.
+     */
+    mount: (target: Element | string, look?: BlockLook) => void;
+    /** Send the messenger back from the block `mount()` put it in. */
+    unmount: (target?: Element | string) => void;
     /** Whether the messenger has booted. */
     ready: boolean;
     isOpen: boolean;
@@ -56,5 +64,30 @@ declare function Goya24Provider({ children, ...props }: Goya24Props & {
  * ```
  */
 declare function useGoya24(): Goya24Handle;
+interface Goya24BlockProps {
+    /** The block's own colours, words and font, over the workspace's look. */
+    look?: BlockLook;
+    className?: string;
+    /** Give the block a height and the messenger fills it; without one it is 600px tall. */
+    style?: CSSProperties;
+    id?: string;
+}
+/**
+ * The messenger inside the page instead of over it: a `<div>` the messenger
+ * sits in, open and filling it, with no bubble in the corner — a campaign
+ * landing's chat section, the FAQ's "still stuck?" block.
+ *
+ * Render it under a `Goya24Provider`. One messenger per page: of two blocks,
+ * the one rendered last has it, and when it goes the messenger goes back to
+ * its corner (or to a block marked `data-goya24-inline`).
+ *
+ * ```tsx
+ * <Goya24Block
+ *   style={{ height: 560 }}
+ *   look={{ accent: "#7b4a2c", title: "مشاوره آموزشی", greetingStyle: "bubble", font: "lalezar" }}
+ * />
+ * ```
+ */
+declare function Goya24Block({ look, className, style, id }: Goya24BlockProps): react.JSX.Element;
 
-export { Goya24, type Goya24Handle, type Goya24Props, Goya24Provider, useGoya24 };
+export { Goya24, Goya24Block, type Goya24BlockProps, type Goya24Handle, type Goya24Props, Goya24Provider, useGoya24 };

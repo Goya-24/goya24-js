@@ -99,6 +99,17 @@ export default function App() {
 }
 ```
 
+The messenger in a section of the page instead of its corner, under the provider:
+
+```tsx
+import { Goya24Block } from "@goya24/react";
+
+<Goya24Block
+  style={{ height: 560 }}
+  look={{ accent: "#7b4a2c", title: "مشاوره آموزشی", greetingStyle: "bubble", font: "lalezar" }}
+/>;
+```
+
 ### Vue 3
 
 ```sh
@@ -125,6 +136,18 @@ const { open, state } = useGoya24();
 </template>
 ```
 
+In a section of the page instead of its corner:
+
+```vue
+<script setup lang="ts">
+import { Goya24Block } from "@goya24/vue";
+</script>
+
+<template>
+  <Goya24Block style="height: 560px" :look="{ accent: '#7b4a2c', font: 'lalezar' }" />
+</template>
+```
+
 ### Nuxt 3
 
 ```sh
@@ -139,7 +162,7 @@ export default defineNuxtConfig({
 });
 ```
 
-Set the key in the environment as `NUXT_PUBLIC_GOYA24_KEY` (or as `goya24.key` in the config); a site built with `nuxt generate` needs it at build time. `useGoya24()` from `@goya24/vue` works in every component, including during server rendering; the messenger itself only loads in the browser.
+Set the key in the environment as `NUXT_PUBLIC_GOYA24_KEY` (or as `goya24.key` in the config); a site built with `nuxt generate` needs it at build time. `useGoya24()` from `@goya24/vue` works in every component, including during server rendering; the messenger itself only loads in the browser. `<Goya24Block>` is registered for every template, no import needed.
 
 ## Identifying the signed-in customer
 
@@ -228,6 +251,63 @@ A key you leave out keeps its value; `null` hands it back. What decides, each ov
 
 In React the `launcher`, `alignment` and `padding` props do this: change one and the messenger that is already there moves, with no reload. `useGoya24().update()` does it from any component under the provider, and in Vue `useGoya24().update()` from any component.
 
+### In a block of the page
+
+The messenger can sit inside the page instead of over it: a campaign landing's chat section, the FAQ's "still stuck?" block. In a block it is open, fills the block, and has no bubble in the corner. `mount()` puts it there and gives that block its own look — colours, words and font — over the workspace's; `unmount()` sends it back.
+
+```ts
+import { get } from "@goya24/messenger";
+
+get()?.mount("#chat", {
+  radius: 20,
+  accent: "#7b4a2c",
+  header: ["#23304e", "#3e2719"],
+  background: "#f6efe5",
+  avatar: "https://example.com/logo.png",
+  title: "مشاوره آموزشی",
+  subtitle: "پاسخگویی سریع · ویژه کمپین یلدا",
+  greeting: "سلام! خوش اومدی…",
+  greetingStyle: "bubble",
+  suggestionStyle: "chips",
+  restart: "شروع مجدد",
+  placeholder: "سوالت رو اینجا بنویس...",
+  send: "label",
+  attachments: false,
+  voice: false,
+  followUps: false,
+  font: "lalezar",
+});
+
+// This page's own starting questions (false: none)
+get()?.update({ suggestions: ["برای شروع کدوم ساز مناسب‌تره؟"] });
+```
+
+| `look` key        | What it changes                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `radius`          | The card's corners, 0 to 28 px.                                                    |
+| `accent`          | The brand colour: the visitor's bubbles, the send button.                          |
+| `header`          | The header: one colour, or two (`["#23304e", "#3e2719"]`) for a gradient.          |
+| `background`      | Behind the conversation.                                                           |
+| `title`           | The header's name, in place of the agent's.                                        |
+| `subtitle`        | The line under it, while nobody is typing.                                         |
+| `avatar`          | The header's picture: an https URL or an image `data:` URL.                        |
+| `greeting`        | The first words, in place of the workspace's greeting.                             |
+| `greetingStyle`   | `"bubble"`: the greeting as the agent's first message, not a heading.              |
+| `suggestionStyle` | `"chips"`: starting questions as short chips.                                      |
+| `restart`         | A "start over" button in the header, with these words (`true`: the default label). |
+| `placeholder`     | The composer's placeholder.                                                        |
+| `send`            | `"label"`: a send button that says so, beside the box.                             |
+| `attachments`     | `false`: no paperclip.                                                             |
+| `voice`           | `false`: no microphone.                                                            |
+| `followUps`       | `false`: no suggested next questions under a reply.                                |
+| `font`            | A font from the workspace's library by its slug; `"default"` for the messenger's.  |
+
+Fonts come from _Settings → Messenger → Font_, which lists the active ones with the code for each. A slug the library does not have, or a colour that does not parse, is as if it were not given: the messenger checks every value and draws text as text.
+
+One messenger per page, so a page with a block has no bubble. The element `mount()` was given wins over a block marked `data-goya24-inline`; `mount()` again with the same element and a new look changes the look without reloading. A block with no height of its own gets 600px. `unmount(element)` only acts if that element is still the one the messenger is in, so a component leaving the page never takes the messenger out of the one that replaced it. `getState().inline` says where it is.
+
+React and Vue have a component for it, `<Goya24Block look={…} />`, and Nuxt registers that component for every template. It renders a `<div>` (style it, give it a height) and mounts the messenger in it for as long as it is on the page. It needs a self-hosted goya24 recent enough to have `mount()`; an older `widget.js` leaves the messenger in its corner and the console says so once.
+
 ### `Messenger`
 
 | Member                            | What it does                                                             |
@@ -235,8 +315,10 @@ In React the `launcher`, `alignment` and `padding` props do this: change one and
 | `open()` / `close()` / `toggle()` | Show or hide the panel.                                                  |
 | `identify(user)`                  | Tell the messenger who is signed in. Safe before it is ready.            |
 | `update(options)`                 | Move it, or hide and show our launcher, without a reload. See above.     |
+| `mount(target, look?)`            | Put it in a block of the page, with that block's own look. See above.    |
+| `unmount(target?)`                | Send it back from the block to its corner.                               |
 | `on(event, handler)`              | Listen; returns the unsubscribe function.                                |
-| `getState()`                      | `{ ready, open, unread }` right now.                                     |
+| `getState()`                      | `{ ready, open, unread, inline }` right now.                             |
 | `ready`                           | A promise that resolves once the messenger has booted. It never rejects. |
 | `destroy()`                       | Remove the messenger. `load()` may be called again afterwards.           |
 

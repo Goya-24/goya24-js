@@ -1,6 +1,7 @@
-import { Ref, Plugin, InjectionKey } from 'vue';
-import { User, UpdateOptions, MessengerState, MessengerOptions } from '@goya24/messenger';
-export { Alignment, Locale, Messenger, MessengerEvent, MessengerEvents, MessengerOptions, MessengerState, Theme, UpdateOptions, User } from '@goya24/messenger';
+import * as vue from 'vue';
+import { Ref, PropType, Plugin, InjectionKey } from 'vue';
+import { User, UpdateOptions, BlockLook, MessengerState, MessengerOptions } from '@goya24/messenger';
+export { Alignment, BlockLook, Locale, Messenger, MessengerEvent, MessengerEvents, MessengerOptions, MessengerState, Theme, UpdateOptions, User } from '@goya24/messenger';
 
 interface Goya24 {
     open: () => void;
@@ -14,7 +15,15 @@ interface Goya24 {
      * it is on screen, say. The plugin's options are where it starts.
      */
     update: (options: UpdateOptions) => void;
-    /** The messenger's state, reactive: `ready`, `open`, `unread`. */
+    /**
+     * Put the messenger in an element of the page, open and filling it,
+     * instead of its corner — `<Goya24Block>` does this for you. `look` gives
+     * that block its own colours, words and font.
+     */
+    mount: (target: Element | string, look?: BlockLook) => void;
+    /** Send the messenger back from the block `mount()` put it in. */
+    unmount: (target?: Element | string) => void;
+    /** The messenger's state, reactive: `ready`, `open`, `unread`, `inline`. */
     state: Readonly<Ref<MessengerState>>;
     /** Remove the messenger from the page. The plugin does this when the app unmounts. */
     destroy: () => void;
@@ -45,10 +54,44 @@ declare function createGoya24(options: MessengerOptions): Plugin;
  * ```
  */
 declare function useGoya24(): Goya24;
+/**
+ * The messenger inside the page instead of over it: a `<div>` the messenger
+ * sits in, open and filling it, with no bubble in the corner — a campaign
+ * landing's chat section, the FAQ's "still stuck?" block.
+ *
+ * One messenger per page: of two blocks, the one mounted last has it, and
+ * when it goes the messenger goes back to its corner (or to a block marked
+ * `data-goya24-inline`). Give it a height and the messenger fills it;
+ * without one it is 600px tall.
+ *
+ * ```vue
+ * <Goya24Block
+ *   style="height: 560px"
+ *   :look="{ accent: '#7b4a2c', title: 'مشاوره آموزشی', greetingStyle: 'bubble', font: 'lalezar' }"
+ * />
+ * ```
+ */
+declare const Goya24Block: vue.DefineComponent<vue.ExtractPropTypes<{
+    /** The block's own colours, words and font, over the workspace's look. */
+    look: {
+        type: PropType<BlockLook>;
+        default: undefined;
+    };
+}>, () => vue.VNode<vue.RendererNode, vue.RendererElement, {
+    [key: string]: any;
+}>, {}, {}, {}, vue.ComponentOptionsMixin, vue.ComponentOptionsMixin, {}, string, vue.PublicProps, Readonly<vue.ExtractPropTypes<{
+    /** The block's own colours, words and font, over the workspace's look. */
+    look: {
+        type: PropType<BlockLook>;
+        default: undefined;
+    };
+}>> & Readonly<{}>, {
+    look: BlockLook;
+}, {}, {}, {}, string, vue.ComponentProvideOptions, true, {}, any>;
 declare module "vue" {
     interface ComponentCustomProperties {
         $goya24: Goya24;
     }
 }
 
-export { type Goya24, createGoya24, goya24Key, useGoya24 };
+export { type Goya24, Goya24Block, createGoya24, goya24Key, useGoya24 };

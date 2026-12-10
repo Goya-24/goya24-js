@@ -1,14 +1,22 @@
 import {
+  defineComponent,
+  h,
   inject,
+  onBeforeUnmount,
+  onMounted,
   readonly,
+  ref,
   shallowRef,
+  watch,
   type App,
   type InjectionKey,
   type Plugin,
+  type PropType,
   type Ref,
 } from "vue";
 import {
   load,
+  type BlockLook,
   type Messenger,
   type MessengerOptions,
   type MessengerState,
@@ -18,6 +26,7 @@ import {
 
 export type {
   Alignment,
+  BlockLook,
   Locale,
   Messenger,
   MessengerEvent,
@@ -41,13 +50,23 @@ export interface Goya24 {
    * it is on screen, say. The plugin's options are where it starts.
    */
   update: (options: UpdateOptions) => void;
-  /** The messenger's state, reactive: `ready`, `open`, `unread`. */
+  /**
+   * Put the messenger in an element of the page, open and filling it,
+   * instead of its corner — `<Goya24Block>` does this for you. `look` gives
+   * that block its own colours, words and font.
+   */
+  mount: (target: Element | string, look?: BlockLook) => void;
+  /** Send the messenger back from the block `mount()` put it in. */
+  unmount: (target?: Element | string) => void;
+  /** The messenger's state, reactive: `ready`, `open`, `unread`, `inline`. */
   state: Readonly<Ref<MessengerState>>;
   /** Remove the messenger from the page. The plugin does this when the app unmounts. */
   destroy: () => void;
 }
 
 export const goya24Key: InjectionKey<Goya24> = Symbol("goya24");
+
+const SHUT: MessengerState = { ready: false, open: false, unread: 0, inline: false };
 
 /**
  * Vue plugin. `app.use(createGoya24({ key }))` puts the messenger on the
@@ -64,7 +83,7 @@ export const goya24Key: InjectionKey<Goya24> = Symbol("goya24");
 export function createGoya24(options: MessengerOptions): Plugin {
   return {
     install(app: App) {
-      const state = shallowRef<MessengerState>({ ready: false, open: false, unread: 0 });
+      const state = shallowRef<MessengerState>({ ...SHUT });
       let messenger: Messenger | null = null;
       let destroyed = false;
       const offs: Array<() => void> = [];
@@ -99,7 +118,7 @@ export function createGoya24(options: MessengerOptions): Plugin {
         for (const off of offs.splice(0)) off();
         messenger?.destroy();
         messenger = null;
-        state.value = { ready: false, open: false, unread: 0 };
+        state.value = { ...SHUT };
       };
 
       const handle: Goya24 = {
@@ -108,6 +127,17 @@ export function createGoya24(options: MessengerOptions): Plugin {
         toggle: () => call((m) => m.toggle()),
         identify: (user) => call((m) => m.identify(user)),
         update: (options) => call((m) => m.update(options)),
+        // Where the frame sits is no event of the loader's: read it back.
+        mount: (target, look) =>
+          call((m) => {
+            m.mount(target, look);
+            state.value = m.getState();
+          }),
+        unmount: (target) =>
+          call((m) => {
+            m.unmount(target);
+            state.value = m.getState();
+          }),
         state: readonly(state),
         destroy,
       };
@@ -150,6 +180,56 @@ export function useGoya24(): Goya24 {
   }
   return handle;
 }
+
+/**
+ * The messenger inside the page instead of over it: a `<div>` the messenger
+ * sits in, open and filling it, with no bubble in the corner — a campaign
+ * landing's chat section, the FAQ's "still stuck?" block.
+ *
+ * One messenger per page: of two blocks, the one mounted last has it, and
+ * when it goes the messenger goes back to its corner (or to a block marked
+ * `data-goya24-inline`). Give it a height and the messenger fills it;
+ * without one it is 600px tall.
+ *
+ * ```vue
+ * <Goya24Block
+ *   style="height: 560px"
+ *   :look="{ accent: '#7b4a2c', title: 'مشاوره آموزشی', greetingStyle: 'bubble', font: 'lalezar' }"
+ * />
+ * ```
+ */
+export const Goya24Block = defineComponent({
+  name: "Goya24Block",
+  props: {
+    /** The block's own colours, words and font, over the workspace's look. */
+    look: { type: Object as PropType<BlockLook>, default: undefined },
+  },
+  setup(props) {
+    const handle = inject(goya24Key, null);
+    const element = ref<HTMLElement | null>(null);
+    onMounted(() => {
+      if (!handle) {
+        console.warn(
+          "@goya24/vue: <Goya24Block> needs the plugin: app.use(createGoya24({ key })).",
+        );
+        return;
+      }
+      if (element.value) handle.mount(element.value, props.look);
+    });
+    // A new look for the same block is mount() again: the messenger is
+    // told, and stays where it is.
+    watch(
+      () => (props.look ? JSON.stringify(props.look) : ""),
+      () => {
+        if (handle && element.value) handle.mount(element.value, props.look);
+      },
+    );
+    onBeforeUnmount(() => {
+      if (handle && element.value) handle.unmount(element.value);
+    });
+    return () => h("div", { ref: element });
+  },
+});
 
 declare module "vue" {
   interface ComponentCustomProperties {

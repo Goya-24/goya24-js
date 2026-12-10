@@ -1,6 +1,7 @@
 export { load, get, DEFAULT_ORIGIN } from "./messenger";
 export type {
   Alignment,
+  BlockLook,
   Locale,
   Messenger,
   MessengerEvent,

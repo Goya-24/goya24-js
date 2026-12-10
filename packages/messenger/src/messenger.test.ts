@@ -9,7 +9,7 @@ import type { LoaderApi, MessengerState } from "./types";
  */
 function fakeLoader() {
   const listeners = new Map<string, Set<(detail: unknown) => void>>();
-  const state: MessengerState = { ready: false, open: false, unread: 0 };
+  const state: MessengerState = { ready: false, open: false, unread: 0, inline: false };
   const api = {
     identify: vi.fn(),
     destroy: vi.fn(() => {
@@ -19,6 +19,12 @@ function fakeLoader() {
     close: vi.fn(() => emit("state", { open: false })),
     toggle: vi.fn(() => emit("state", { open: !state.open })),
     update: vi.fn(),
+    mount: vi.fn(() => {
+      state.inline = true;
+    }),
+    unmount: vi.fn(() => {
+      state.inline = false;
+    }),
     getState: () => ({ ...state }),
     on: vi.fn((name: string, handler: (detail: unknown) => void) => {
       let set = listeners.get(name);
@@ -249,6 +255,128 @@ describe("update()", () => {
   });
 });
 
+describe("update({ suggestions })", () => {
+  it("sends the page's own questions, none, or the workspace's back", () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    arrive(loader);
+
+    messenger.update({ suggestions: ["کدوم ساز برای شروع خوبه؟"] });
+    messenger.update({ suggestions: false });
+    messenger.update({ suggestions: null });
+    messenger.update({ suggestions: "none" as never });
+    messenger.update({ suggestions: [1] as never });
+
+    expect(loader.api.update.mock.calls).toEqual([
+      [{ suggestions: ["کدوم ساز برای شروع خوبه؟"] }],
+      [{ suggestions: false }],
+      [{ suggestions: null }],
+    ]);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("mount() and unmount()", () => {
+  it("put the messenger in a block with its look, in the words the loader reads", () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    const block = document.createElement("div");
+    document.body.appendChild(block);
+
+    // Before the loader is here: kept, and run when it arrives.
+    messenger.mount(block, {
+      radius: 20,
+      followUps: false,
+      accent: "#7b4a2c",
+      header: ["#23304e", "#3e2719"],
+      title: "مشاوره آموزشی",
+      greetingStyle: "bubble",
+      suggestionStyle: "chips",
+      restart: true,
+      send: "label",
+      attachments: false,
+      voice: true,
+      font: "lalezar",
+    });
+    expect(loader.api.mount).not.toHaveBeenCalled();
+    arrive(loader);
+
+    expect(loader.api.mount).toHaveBeenCalledWith(block, {
+      radius: 20,
+      followUps: false,
+      accent: "#7b4a2c",
+      header: "#23304e,#3e2719",
+      title: "مشاوره آموزشی",
+      greetingStyle: "bubble",
+      suggestionStyle: "chips",
+      restart: "",
+      send: "label",
+      attachments: "none",
+      font: "lalezar",
+    });
+    expect(messenger.getState().inline).toBe(true);
+
+    messenger.mount("#help");
+    expect(loader.api.mount).toHaveBeenLastCalledWith("#help", null);
+    block.remove();
+  });
+
+  it("drops a value of the wrong kind with a warning, and refuses what is not a block", () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    arrive(loader);
+
+    messenger.mount("#chat", {
+      accent: 7 as never,
+      header: ["#000", "#111", "#222"] as never,
+      radius: "20" as never,
+      voice: "none" as never,
+      font: "lalezar",
+    });
+    expect(loader.api.mount).toHaveBeenCalledWith("#chat", { font: "lalezar" });
+    expect(console.warn).toHaveBeenCalledTimes(4);
+
+    messenger.mount(null as never);
+    messenger.mount(document.createTextNode("x") as never);
+    expect(loader.api.mount).toHaveBeenCalledOnce();
+  });
+
+  it("unmount(target) leaves a block that has since been replaced alone", () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    arrive(loader);
+    const first = document.createElement("div");
+    const second = document.createElement("div");
+
+    messenger.mount(first);
+    messenger.mount(second);
+    messenger.unmount(first);
+    expect(loader.api.unmount).not.toHaveBeenCalled();
+
+    messenger.unmount(second);
+    expect(loader.api.unmount).toHaveBeenCalledOnce();
+    expect(messenger.getState().inline).toBe(false);
+
+    messenger.unmount();
+    expect(loader.api.unmount).toHaveBeenCalledTimes(2);
+  });
+
+  it("says once, and does not throw, when the loader is older than mount()", () => {
+    const loader = fakeLoader();
+    window.dastyar24 = { identify: loader.api.identify, destroy: loader.api.destroy };
+    window.__dastyar24Loaded = true;
+    const messenger = load({ key: "d24_pk_abc" });
+
+    messenger.mount("#chat");
+    messenger.mount("#chat", { accent: "#000" });
+    messenger.unmount();
+
+    expect(console.warn).toHaveBeenCalledOnce();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("has no mount()"));
+    expect(messenger.getState().inline).toBe(false);
+  });
+});
+
 describe("state and events", () => {
   it("resolves `ready` and reports open, close and unread as the loader does", async () => {
     const loader = fakeLoader();
@@ -268,7 +396,7 @@ describe("state and events", () => {
     loader.emit("state", { unread: 2 });
     expect(messenger.getState().unread).toBe(2);
     messenger.open();
-    expect(messenger.getState()).toEqual({ ready: true, open: true, unread: 0 });
+    expect(messenger.getState()).toEqual({ ready: true, open: true, unread: 0, inline: false });
     messenger.close();
     expect(messenger.getState().open).toBe(false);
 
@@ -343,7 +471,7 @@ describe("destroy()", () => {
     messenger.update({ launcher: false });
     expect(loader.api.open).not.toHaveBeenCalled();
     expect(loader.api.update).not.toHaveBeenCalled();
-    expect(messenger.getState()).toEqual({ ready: false, open: false, unread: 0 });
+    expect(messenger.getState()).toEqual({ ready: false, open: false, unread: 0, inline: false });
 
     const again = load({ key: "d24_pk_abc" });
     expect(again).not.toBe(messenger);

@@ -6,18 +6,20 @@ import type {
   MessengerOptions,
   MessengerState,
 } from "@goya24/messenger";
-import { Goya24, Goya24Provider, useGoya24 } from "./index";
+import { Goya24, Goya24Block, Goya24Provider, useGoya24 } from "./index";
 
 /** A messenger the tests drive by hand, standing in for the core package. */
 function fakeMessenger() {
   const handlers = new Map<MessengerEvent, Set<(detail: unknown) => void>>();
-  const state: MessengerState = { ready: false, open: false, unread: 0 };
+  const state: MessengerState = { ready: false, open: false, unread: 0, inline: false };
   const messenger: Messenger & { emit: (event: MessengerEvent, detail?: unknown) => void } = {
     open: vi.fn(),
     close: vi.fn(),
     toggle: vi.fn(),
     identify: vi.fn(),
     update: vi.fn(),
+    mount: vi.fn(),
+    unmount: vi.fn(),
     destroy: vi.fn(),
     getState: () => ({ ...state }),
     ready: Promise.resolve(),
@@ -250,5 +252,65 @@ describe("useGoya24()", () => {
   it("throws outside a provider, with a sentence that says what to do", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() => renderHook(() => useGoya24())).toThrow(/under a <Goya24Provider>/);
+  });
+});
+
+describe("<Goya24Block />", () => {
+  it("puts the messenger in its div, even though it mounts before the provider loads it", () => {
+    const { container } = render(
+      <Goya24Provider workspaceKey="d24_pk_abc">
+        <Goya24Block
+          id="chat"
+          style={{ height: 560 }}
+          look={{ accent: "#7b4a2c", font: "lalezar" }}
+        />
+      </Goya24Provider>,
+    );
+    const block = container.querySelector("#chat");
+    expect(block).toBeInstanceOf(HTMLDivElement);
+    expect(block).toHaveStyle({ height: "560px" });
+    expect(messenger.mount).toHaveBeenCalledOnce();
+    expect(messenger.mount).toHaveBeenCalledWith(block, { accent: "#7b4a2c", font: "lalezar" });
+  });
+
+  it("sends a new look to the same block, and nothing for a look that says the same", () => {
+    function Page({ accent }: { accent: string }) {
+      return (
+        <Goya24Provider workspaceKey="d24_pk_abc">
+          <Goya24Block look={{ accent }} />
+        </Goya24Provider>
+      );
+    }
+    const { rerender } = render(<Page accent="#111" />);
+    rerender(<Page accent="#111" />);
+    expect(messenger.mount).toHaveBeenCalledOnce();
+
+    rerender(<Page accent="#222" />);
+    expect(messenger.mount).toHaveBeenCalledTimes(2);
+    expect(messenger.mount).toHaveBeenLastCalledWith(expect.any(HTMLDivElement), {
+      accent: "#222",
+    });
+    // A new look is not a move: the block was never left.
+    expect(messenger.unmount).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("gives the messenger back when it leaves, naming its own div", () => {
+    function Page({ block }: { block: boolean }) {
+      return <Goya24Provider workspaceKey="d24_pk_abc">{block && <Goya24Block />}</Goya24Provider>;
+    }
+    const { rerender } = render(<Page block />);
+    const div = messenger.mount.mock.calls[0]?.[0];
+    rerender(<Page block={false} />);
+    expect(messenger.unmount).toHaveBeenCalledWith(div);
+    expect(messenger.destroy).not.toHaveBeenCalled();
+  });
+
+  it("says what it needs outside a provider, and renders its div anyway", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { container } = render(<Goya24Block />);
+    expect(container.querySelector("div")).not.toBeNull();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("<Goya24Provider>"));
+    expect(load).not.toHaveBeenCalled();
   });
 });

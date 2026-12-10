@@ -1,4 +1,5 @@
 import type {
+  BlockLook,
   LoaderApi,
   Messenger,
   MessengerEvent,
@@ -48,7 +49,7 @@ export function load(options: MessengerOptions): Messenger {
     return current;
   }
   current = new MessengerImpl(normalised);
-  current.mount();
+  current.inject();
   return current;
 }
 
@@ -111,7 +112,7 @@ function claim(user: User): Record<string, unknown> {
 function layout(options: UpdateOptions): Record<string, unknown> | null {
   if (!options || typeof options !== "object") return null;
   const out: Record<string, unknown> = {};
-  const { launcher, alignment, padding } = options;
+  const { launcher, alignment, padding, suggestions } = options;
   if (launcher === null || typeof launcher === "boolean") out.launcher = launcher;
   else if (launcher !== undefined) refuse("launcher is true, false or null");
   if (alignment === null || alignment === "left" || alignment === "right") {
@@ -130,11 +131,76 @@ function layout(options: UpdateOptions): Record<string, unknown> | null {
     }
     if (Object.keys(sides).length) out.padding = sides;
   }
+  if (suggestions === null || suggestions === false) out.suggestions = suggestions;
+  else if (Array.isArray(suggestions) && suggestions.every((q) => typeof q === "string")) {
+    out.suggestions = suggestions;
+  } else if (suggestions !== undefined) refuse("suggestions is a list of questions, false or null");
   return Object.keys(out).length ? out : null;
 }
 
-function refuse(what: string): void {
-  console.warn(`@goya24/messenger: update() left a value out — ${what}.`);
+function refuse(what: string, where = "update()"): void {
+  console.warn(`@goya24/messenger: ${where} left a value out — ${what}.`);
+}
+
+/** The keys of a block's look that are a word or a colour, as given. */
+const LOOK_TEXT = [
+  "accent",
+  "background",
+  "title",
+  "subtitle",
+  "avatar",
+  "greeting",
+  "greetingStyle",
+  "suggestionStyle",
+  "placeholder",
+  "send",
+  "font",
+] as const;
+
+/**
+ * The `mount()` look, in the shape the loader reads from a block's
+ * attributes. As with `update()`, a value of the wrong kind is dropped here
+ * with a warning; whether a colour parses or a font exists is the
+ * messenger's to decide, as it is for the attributes.
+ */
+function blockLook(look: BlockLook | undefined): Record<string, unknown> | null {
+  if (look === undefined || look === null) return null;
+  if (typeof look !== "object") {
+    refuse("the look is an object", "mount()");
+    return null;
+  }
+  const out: Record<string, unknown> = {};
+  const { radius, followUps, header, restart, attachments, voice } = look;
+  if (typeof radius === "number" && Number.isFinite(radius)) out.radius = radius;
+  else if (radius !== undefined) refuse("radius is a number of px", "mount()");
+  if (typeof followUps === "boolean") out.followUps = followUps;
+  else if (followUps !== undefined) refuse("followUps is true or false", "mount()");
+  for (const name of LOOK_TEXT) {
+    const value = look[name];
+    if (typeof value === "string") out[name] = value;
+    else if (value !== undefined) refuse(`${name} is a string`, "mount()");
+  }
+  if (typeof header === "string") out.header = header;
+  else if (
+    Array.isArray(header) &&
+    header.length > 0 &&
+    header.length < 3 &&
+    header.every((c) => typeof c === "string")
+  ) {
+    out.header = header.join(",");
+  } else if (header !== undefined) refuse("header is a colour, or two", "mount()");
+  if (restart === true || typeof restart === "string")
+    out.restart = restart === true ? "" : restart;
+  else if (restart !== undefined) refuse("restart is its words, or true", "mount()");
+  for (const [name, value] of [
+    ["attachments", attachments],
+    ["voice", voice],
+  ] as const) {
+    // The loader's word for "off"; on is the workspace's, which is on.
+    if (value === false) out[name] = "none";
+    else if (value !== undefined && value !== true) refuse(`${name} is true or false`, "mount()");
+  }
+  return out;
 }
 
 class MessengerImpl implements Messenger {
@@ -146,9 +212,11 @@ class MessengerImpl implements Messenger {
   private readonly pending: Array<(api: LoaderApi) => void> = [];
   private readonly handlers = new Map<MessengerEvent, Set<Handler>>();
   private readonly detach: Array<() => void> = [];
-  private state: MessengerState = { ready: false, open: false, unread: 0 };
+  private state: Omit<MessengerState, "inline"> = { ready: false, open: false, unread: 0 };
   private resolveReady: () => void = () => {};
-  private warnedNoUpdate = false;
+  private warned = new Set<string>();
+  /** The element `mount()` was last given, for `unmount(target)`. */
+  private mounted: Element | string | null = null;
 
   constructor(readonly options: Normalised) {
     this.ready = new Promise<void>((resolve) => {
@@ -156,7 +224,7 @@ class MessengerImpl implements Messenger {
     });
   }
 
-  mount(): void {
+  inject(): void {
     // The site may already have the script tag from the install page. Adopt
     // it rather than loading a second copy, which the loader would refuse.
     if (window.__dastyar24Loaded && window.dastyar24) {
@@ -204,7 +272,7 @@ class MessengerImpl implements Messenger {
     // A loader adopted after it booted has state we never heard.
     const known = api.getState?.();
     if (known?.ready) {
-      this.state = { ...known };
+      this.state = { ready: true, open: Boolean(known.open), unread: known.unread ?? 0 };
       this.resolveReady();
     }
     for (const call of this.pending.splice(0)) call(api);
@@ -279,14 +347,41 @@ class MessengerImpl implements Messenger {
         return;
       }
       // A widget.js from before update() — a self-hosted goya24 that has not
-      // caught up. Once, rather than on every route change.
-      if (this.warnedNoUpdate) return;
-      this.warnedNoUpdate = true;
-      console.warn(
-        `@goya24/messenger: the widget.js at ${this.options.origin} has no update(); ` +
-          "the messenger was left where it was. Pass the options to load() instead.",
+      // caught up.
+      this.outdated(
+        "update()",
+        "the messenger was left where it was. Pass the options to load() instead.",
       );
     });
+  }
+
+  mount(target: Element | string, look?: BlockLook): void {
+    if (typeof target !== "string" && !(target && (target as Element).nodeType === 1)) {
+      console.warn("@goya24/messenger: mount() takes an element, or a selector that finds one.");
+      return;
+    }
+    const said = blockLook(look);
+    this.mounted = target;
+    this.call((api) => {
+      if (api.mount) api.mount(target, said);
+      else this.outdated("mount()", "the messenger stayed in its corner.");
+    });
+  }
+
+  unmount(target?: Element | string): void {
+    if (target !== undefined && target !== this.mounted) return;
+    this.mounted = null;
+    this.call((api) => api.unmount?.());
+  }
+
+  /** A widget.js older than the call: say so once, rather than on every
+   *  route change. */
+  private outdated(what: string, then: string): void {
+    if (this.warned.has(what)) return;
+    this.warned.add(what);
+    console.warn(
+      `@goya24/messenger: the widget.js at ${this.options.origin} has no ${what}; ${then}`,
+    );
   }
 
   on<E extends MessengerEvent>(
@@ -310,7 +405,9 @@ class MessengerImpl implements Messenger {
   }
 
   getState(): MessengerState {
-    return { ...this.state };
+    // Where the frame sits changes with the page — a marked block appearing,
+    // a route leaving — and the loader says nothing when it does: ask it.
+    return { ...this.state, inline: Boolean(this.api?.getState?.()?.inline) };
   }
 
   destroy(): void {
@@ -327,6 +424,7 @@ class MessengerImpl implements Messenger {
     this.script = null;
     this.api = null;
     this.handlers.clear();
+    this.mounted = null;
     this.state = { ready: false, open: false, unread: 0 };
     if (current === this) current = null;
   }
