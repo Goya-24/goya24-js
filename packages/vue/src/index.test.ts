@@ -1,5 +1,6 @@
 import { mount } from "@vue/test-utils";
-import { defineComponent, h, nextTick } from "vue";
+import { createSSRApp, defineComponent, h, nextTick, ref } from "vue";
+import { renderToString } from "vue/server-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   Messenger,
@@ -7,17 +8,23 @@ import type {
   MessengerOptions,
   MessengerState,
 } from "@goya24/messenger";
-import { createGoya24, useGoya24 } from "./index";
+import { createGoya24, Goya24Inline, useGoya24 } from "./index";
 
 function fakeMessenger() {
   const handlers = new Map<MessengerEvent, Set<(detail: unknown) => void>>();
-  const state: MessengerState = { ready: false, open: false, unread: 0 };
+  const state: MessengerState = { ready: false, open: false, unread: 0, inline: false };
   const messenger: Messenger & { emit: (event: MessengerEvent, detail?: unknown) => void } = {
     open: vi.fn(),
     close: vi.fn(),
     toggle: vi.fn(),
     identify: vi.fn(),
     update: vi.fn(),
+    mount: vi.fn(() => {
+      state.inline = true;
+    }),
+    unmount: vi.fn(() => {
+      state.inline = false;
+    }),
     destroy: vi.fn(),
     getState: () => ({ ...state }),
     ready: Promise.resolve(),
@@ -147,7 +154,12 @@ describe("the handle", () => {
     wrapper.vm.$goya24.update({ launcher: true });
     expect(messenger.open).not.toHaveBeenCalled();
     expect(messenger.update).not.toHaveBeenCalled();
-    expect(wrapper.vm.$goya24.state.value).toEqual({ ready: false, open: false, unread: 0 });
+    expect(wrapper.vm.$goya24.state.value).toEqual({
+      ready: false,
+      open: false,
+      unread: 0,
+      inline: false,
+    });
   });
 
   it("update() moves the messenger already there, including from a setup() before mount", () => {
@@ -169,6 +181,125 @@ describe("the handle", () => {
     wrapper.find("button").trigger("click");
     expect(messenger.update).toHaveBeenLastCalledWith({ launcher: null });
     expect(load).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+});
+
+describe("<Goya24Inline />", () => {
+  const withPlugin = { global: { plugins: [createGoya24({ key: "d24_pk_abc" })] } };
+
+  it("asks for the block before the messenger is loaded, and it gets it once it is", () => {
+    // The component's onMounted runs inside app.mount(), before the plugin
+    // has loaded anything: the call is kept, then sent.
+    const wrapper = mount(Goya24Inline, { ...withPlugin, props: { look: { radius: 16 } } });
+    expect(load).toHaveBeenCalledOnce();
+    expect(messenger.mount).toHaveBeenCalledOnce();
+    expect(messenger.mount).toHaveBeenCalledWith(wrapper.element, { radius: 16 });
+    expect(load.mock.invocationCallOrder[0]).toBeLessThan(
+      messenger.mount.mock.invocationCallOrder[0]!,
+    );
+    expect(wrapper.vm.$goya24.state.value.inline).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("renders a div of 600px unless told otherwise, with the page's class and style", () => {
+    const sized = mount(Goya24Inline, { ...withPlugin, attrs: { class: "faq-chat" } });
+    expect(sized.element.tagName).toBe("DIV");
+    expect(sized.classes()).toContain("faq-chat");
+    expect((sized.element as HTMLElement).style.height).toBe("600px");
+    sized.unmount();
+
+    const own = mount(Goya24Inline, { ...withPlugin, attrs: { style: "height: 70vh" } });
+    expect((own.element as HTMLElement).style.height).toBe("70vh");
+    own.unmount();
+
+    const css = mount(Goya24Inline, { ...withPlugin, props: { height: null } });
+    expect((css.element as HTMLElement).style.height).toBe("");
+    css.unmount();
+
+    const rem = mount(Goya24Inline, { ...withPlugin, props: { height: "40rem" } });
+    expect((rem.element as HTMLElement).style.height).toBe("40rem");
+    rem.unmount();
+  });
+
+  it("re-mounts the same element when the look changes, and not for an equal new object", async () => {
+    const wrapper = mount(Goya24Inline, {
+      ...withPlugin,
+      props: { look: { font: "lalezar", header: ["#123", "#456"] } },
+    });
+    await wrapper.setProps({ look: { font: "lalezar", header: ["#123", "#456"] } });
+    expect(messenger.mount).toHaveBeenCalledOnce();
+
+    await wrapper.setProps({ look: { font: "default" } });
+    expect(messenger.mount).toHaveBeenCalledTimes(2);
+    expect(messenger.mount).toHaveBeenLastCalledWith(wrapper.element, { font: "default" });
+    expect(messenger.unmount).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it("calls unmount() when it goes, and the messenger stays loaded", async () => {
+    const show = ref(true);
+    const Page = defineComponent({
+      setup: () => () => h("main", show.value ? [h(Goya24Inline)] : []),
+    });
+    const wrapper = mount(Page, withPlugin);
+    show.value = false;
+    await nextTick();
+    expect(messenger.unmount).toHaveBeenCalledOnce();
+    expect(messenger.unmount).toHaveBeenCalledWith();
+    expect(messenger.destroy).not.toHaveBeenCalled();
+    expect(wrapper.vm.$goya24.state.value.inline).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("a second block takes over, and the first going does not take it back", async () => {
+    const first = ref(true);
+    const Page = defineComponent({
+      setup: () => () =>
+        h("main", [
+          first.value ? h(Goya24Inline, { id: "first" }) : null,
+          h(Goya24Inline, { id: "second" }),
+        ]),
+    });
+    const wrapper = mount(Page, withPlugin);
+    expect(messenger.mount).toHaveBeenLastCalledWith(wrapper.find("#second").element, undefined);
+    first.value = false;
+    await nextTick();
+    expect(messenger.unmount).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("renders on the server as a sized div, and loads and mounts nothing there", async () => {
+    const app = createSSRApp(Goya24Inline, { class: "chat" });
+    app.use(createGoya24({ key: "d24_pk_abc" }));
+    await expect(renderToString(app)).resolves.toBe(
+      '<div style="height:600px;" class="chat"></div>',
+    );
+    expect(load).not.toHaveBeenCalled();
+    expect(messenger.mount).not.toHaveBeenCalled();
+  });
+});
+
+describe("the handle's mount() and unmount()", () => {
+  it("put the messenger in an element of the page's own, and give it back", () => {
+    const Faq = defineComponent({
+      setup() {
+        const goya = useGoya24();
+        return () =>
+          h("div", [
+            h("button", { id: "here", onClick: () => goya.mount("#faq-chat", { voice: false }) }),
+            h("button", { id: "done", onClick: goya.unmount }),
+          ]);
+      },
+    });
+    const wrapper = mount(Faq, {
+      global: { plugins: [createGoya24({ key: "d24_pk_abc" })] },
+    });
+    wrapper.find("#here").trigger("click");
+    expect(messenger.mount).toHaveBeenCalledWith("#faq-chat", { voice: false });
+    wrapper.find("#done").trigger("click");
+    expect(messenger.unmount).toHaveBeenCalledWith();
     wrapper.unmount();
   });
 });

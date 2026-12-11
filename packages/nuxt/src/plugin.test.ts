@@ -3,6 +3,8 @@ import { renderToString } from "vue/server-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGoya24, useGoya24, type Goya24 } from "@goya24/vue";
 import type * as Goya24Vue from "@goya24/vue";
+import type * as Goya24Messenger from "@goya24/messenger";
+import { load } from "@goya24/messenger";
 
 // What useRuntimeConfig().public returns, set per test.
 const config = { public: { goya24: {} as Record<string, unknown> } };
@@ -14,6 +16,11 @@ vi.mock("nuxt/app", () => ({
 vi.mock("@goya24/vue", async (importOriginal) => {
   const actual = await importOriginal<typeof Goya24Vue>();
   return { ...actual, createGoya24: vi.fn(actual.createGoya24) };
+});
+// The real load(), watched: nothing may call it while rendering on the server.
+vi.mock("@goya24/messenger", async (importOriginal) => {
+  const actual = await importOriginal<typeof Goya24Messenger>();
+  return { ...actual, load: vi.fn(actual.load) };
 });
 
 /** Runtime config as the module leaves it: every field the environment may
@@ -40,6 +47,7 @@ async function install(app: App, goya24: Record<string, unknown>): Promise<void>
 
 afterEach(() => {
   vi.mocked(createGoya24).mockClear();
+  vi.mocked(load).mockClear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -81,8 +89,10 @@ describe("the plugin, in the browser", () => {
       handle.open();
       handle.update({ launcher: false });
       handle.identify({ email: "s@example.com" });
+      handle.mount("#help", { font: "lalezar" });
+      handle.unmount();
     }).not.toThrow();
-    expect(handle.state.value).toEqual({ ready: false, open: false, unread: 0 });
+    expect(handle.state.value).toEqual({ ready: false, open: false, unread: 0, inline: false });
     expect(createGoya24).not.toHaveBeenCalled();
   });
 
@@ -92,5 +102,39 @@ describe("the plugin, in the browser", () => {
     await install(app, runtime({ key: "d24_pk_abc", locale: "fa", launcher: false }));
 
     expect(createGoya24).toHaveBeenCalledWith({ key: "d24_pk_abc", locale: "fa", launcher: false });
+  });
+});
+
+describe("<Goya24Inline>, rendering on the server", () => {
+  /** A help page with the block on it, the way the README writes one. */
+  async function helpPage() {
+    const Inline = (await import("./runtime/inline")).default;
+    return defineComponent({
+      setup: () => () =>
+        h("main", [h(Inline, { class: "chat", look: { radius: 16, font: "lalezar" } })]),
+    });
+  }
+
+  it("renders the sized, empty block, and loads and mounts nothing", async () => {
+    const app = createSSRApp(await helpPage());
+    await install(app, runtime({ key: "d24_pk_from_env" }));
+
+    // No window here at all: anything that reached for it would have thrown.
+    expect(typeof window).toBe("undefined");
+    await expect(renderToString(app)).resolves.toBe(
+      '<main><div style="height:600px;" class="chat"></div></main>',
+    );
+    expect(createGoya24).toHaveBeenCalledOnce();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("renders it without a key too", async () => {
+    const app = createSSRApp(await helpPage());
+    await install(app, runtime({}));
+
+    await expect(renderToString(app)).resolves.toContain(
+      '<div style="height:600px;" class="chat">',
+    );
+    expect(load).not.toHaveBeenCalled();
   });
 });

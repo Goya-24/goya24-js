@@ -25,8 +25,12 @@ function inert(): Goya24 {
     toggle: nothing,
     identify: nothing,
     update: nothing,
+    mount: nothing,
+    unmount: nothing,
     destroy: nothing,
-    state: readonly(shallowRef<MessengerState>({ ready: false, open: false, unread: 0 })),
+    state: readonly(
+      shallowRef<MessengerState>({ ready: false, open: false, unread: 0, inline: false }),
+    ),
   };
 }
 

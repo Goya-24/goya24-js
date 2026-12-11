@@ -80,14 +80,79 @@ interface UpdateOptions {
         x?: number | null;
         y?: number | null;
     } | null;
+    /**
+     * The starting questions on the messenger's home screen, in place of the
+     * workspace's: up to 4, each up to 80 characters (the loader keeps the
+     * first 4 and leaves out longer ones). `false` shows none — for a page
+     * with its own questions beside a block, say.
+     */
+    suggestions?: string[] | false | null;
 }
+/**
+ * How the messenger looks in a block of your page: `mount()`'s second
+ * argument. Every field is optional, and one left out keeps the workspace's
+ * own choice from Settings → Messenger. The loader checks and caps each
+ * value and the messenger checks them again, so a colour that does not
+ * parse or a picture that is not https is dropped, never drawn. Strings
+ * are cut at 300 characters (`avatar` at 20,000).
+ *
+ * The same look can be written on the element as `data-goya24-*`
+ * attributes; where both say something, this object wins.
+ */
+interface MessengerLook {
+    /** The card's corners in px, rounded and held to 0–28. `data-goya24-radius`. */
+    radius?: number;
+    /** `false` hides the suggested next questions under the agent's answers. `data-goya24-follow-ups="none"`. */
+    followUps?: false;
+    /** The brand colour — the visitor's bubbles, the send button. Any CSS colour. `data-goya24-accent`. */
+    accent?: string;
+    /** The header: one CSS colour, or two for a gradient from the start side. `data-goya24-header`. */
+    header?: string | [string, string];
+    /** Behind the conversation. A CSS colour. `data-goya24-background`. */
+    background?: string;
+    /** The header's name, in place of the agent's. `data-goya24-title`. */
+    title?: string;
+    /** The line under the title, while nobody is typing. `data-goya24-subtitle`. */
+    subtitle?: string;
+    /** The header's picture: an `https://` URL or a `data:image/…` URL. `data-goya24-avatar`. */
+    avatar?: string;
+    /** The first words, in place of the workspace's greeting. `data-goya24-greeting`. */
+    greeting?: string;
+    /** `"bubble"`: the greeting as the agent's first message rather than a heading. `data-goya24-greeting-style`. */
+    greetingStyle?: "bubble";
+    /** `"chips"`: the starting questions as short chips. `data-goya24-suggestion-style`. */
+    suggestionStyle?: "chips";
+    /**
+     * A button in the header that starts a new conversation: its label, or
+     * `true` for the default label. `data-goya24-restart`.
+     */
+    restart?: string | true;
+    /** The composer's placeholder. `data-goya24-placeholder`. */
+    placeholder?: string;
+    /** `"label"`: a send button that says so, beside the box, instead of an arrow in it. `data-goya24-send`. */
+    send?: "label";
+    /** `false`: no paperclip. `data-goya24-attachments="none"`. */
+    attachments?: false;
+    /** `false`: no microphone. `data-goya24-voice="none"`. */
+    voice?: false;
+    /**
+     * A font from the workspace's library, by its slug — shown under the font
+     * picker in Settings → Messenger → Font (`"lalezar"`, say) — or
+     * `"default"` for the messenger's own built-in font. `data-goya24-font`.
+     */
+    font?: string;
+}
+/** Where `mount()` puts the messenger: an element in the page, or a CSS selector that finds one. */
+type MountTarget = Element | string;
 interface MessengerState {
     /** The messenger has booted and is listening. */
     ready: boolean;
-    /** The panel is open. */
+    /** The panel is open. Always true in a block of the page, once the messenger is up. */
     open: boolean;
     /** Replies that arrived while the panel was shut. Resets to 0 on open. */
     unread: number;
+    /** The messenger sits in a block of the page (`mount()` or `data-goya24-inline`), not in its corner. */
+    inline: boolean;
 }
 interface MessengerEvents {
     ready: Record<string, never>;
@@ -105,7 +170,9 @@ type Unsubscribe = () => void;
 interface Messenger {
     /** Open the panel — from your own «پشتیبانی» button, say. */
     open(): void;
+    /** Close the panel. Does nothing while the messenger is in a block of the page. */
     close(): void;
+    /** Open or close the panel. Does nothing while the messenger is in a block of the page. */
     toggle(): void;
     /** Tell the messenger who is signed in. Safe to call before it is ready. */
     identify(user: User): void;
@@ -116,11 +183,34 @@ interface Messenger {
      * ready.
      */
     update(options: UpdateOptions): void;
+    /**
+     * Put the messenger in a block of your page: its one frame leaves the
+     * corner and fills `target` (100% × 100%), open, with no bubble and no
+     * close or expand button. A target under 240px tall gets a frame of
+     * `min-height: 600px`. `look` restyles it for this block; calling
+     * `mount()` again on the same element with a new look changes the look
+     * without reloading the frame.
+     *
+     * A page has one frame, so one block: mounting another element moves the
+     * messenger there. An element given here wins over any marked
+     * `data-goya24-inline`. Moving the frame may reload it (not where the
+     * browser has `Element.moveBefore`) — the same visitor and conversations,
+     * and a fresh `ready`. Safe to call before the messenger is ready.
+     */
+    mount(target: MountTarget, look?: MessengerLook): void;
+    /**
+     * Take the messenger out of the block `mount()` put it in. It goes to the
+     * first `[data-goya24-inline]` element on the page if there is one, else
+     * back to its corner. An element that leaves the page gives the frame back
+     * on its own; call this anyway when your component goes, so the next page
+     * does not keep the claim.
+     */
+    unmount(): void;
     /** Remove the messenger from the page entirely. `load()` may be called again after. */
     destroy(): void;
     /** Listen for an event. Returns the function that stops listening. */
     on<E extends MessengerEvent>(event: E, handler: (detail: MessengerEvents[E]) => void): Unsubscribe;
-    /** A snapshot of `ready`, `open` and `unread`. */
+    /** A snapshot of `ready`, `open`, `unread` and `inline`. */
     getState(): MessengerState;
     /** Resolves once the messenger has booted. Never rejects: a messenger that
      *  cannot start emits `error` instead, and the page goes on without it. */
@@ -139,7 +229,9 @@ interface LoaderApi {
     close?(): void;
     toggle?(): void;
     update?(options: Record<string, unknown>): void;
-    getState?(): MessengerState;
+    mount?(target: Element | string, look?: Record<string, unknown>): void;
+    unmount?(): void;
+    getState?(): Partial<MessengerState>;
     on?(name: string, handler: (detail: unknown) => void): () => void;
     off?(name: string, handler: (detail: unknown) => void): void;
 }
@@ -163,4 +255,4 @@ declare function load(options: MessengerOptions): Messenger;
 /** The instance `load()` created, if the page has one. */
 declare function get(): Messenger | null;
 
-export { type Alignment, DEFAULT_ORIGIN, type Locale, type Messenger, type MessengerEvent, type MessengerEvents, type MessengerOptions, type MessengerState, type Theme, type Unsubscribe, type UpdateOptions, type User, get, load };
+export { type Alignment, DEFAULT_ORIGIN, type Locale, type Messenger, type MessengerEvent, type MessengerEvents, type MessengerLook, type MessengerOptions, type MessengerState, type MountTarget, type Theme, type Unsubscribe, type UpdateOptions, type User, get, load };
