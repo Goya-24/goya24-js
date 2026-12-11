@@ -113,7 +113,7 @@ function claim(user: User): Record<string, unknown> {
 function layout(options: UpdateOptions): Record<string, unknown> | null {
   if (!options || typeof options !== "object") return null;
   const out: Record<string, unknown> = {};
-  const { launcher, alignment, padding } = options;
+  const { launcher, alignment, padding, suggestions } = options;
   if (launcher === null || typeof launcher === "boolean") out.launcher = launcher;
   else if (launcher !== undefined) refuse("launcher is true, false or null");
   if (alignment === null || alignment === "left" || alignment === "right") {
@@ -132,6 +132,10 @@ function layout(options: UpdateOptions): Record<string, unknown> | null {
     }
     if (Object.keys(sides).length) out.padding = sides;
   }
+  if (suggestions === null || suggestions === false) out.suggestions = suggestions;
+  else if (Array.isArray(suggestions) && suggestions.every((q) => typeof q === "string")) {
+    out.suggestions = suggestions;
+  } else if (suggestions !== undefined) refuse("suggestions is a list of questions, false or null");
   return Object.keys(out).length ? out : null;
 }
 

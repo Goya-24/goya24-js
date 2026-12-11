@@ -202,6 +202,30 @@ describe("calls before the loader arrives", () => {
   });
 });
 
+describe("update({ suggestions })", () => {
+  it("sends the page's own questions, none, or the workspace's back, and refuses anything else", () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    arrive(loader);
+
+    messenger.update({ suggestions: ["کدوم ساز برای شروع خوبه؟"] });
+    messenger.update({ suggestions: false });
+    messenger.update({ suggestions: null });
+    messenger.update({ suggestions: "none" as never });
+    messenger.update({ suggestions: [1] as never });
+
+    expect(loader.api.update.mock.calls).toEqual([
+      [{ suggestions: ["کدوم ساز برای شروع خوبه؟"] }],
+      [{ suggestions: false }],
+      [{ suggestions: null }],
+    ]);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("suggestions is a list of questions, false or null"),
+    );
+  });
+});
+
 describe("update()", () => {
   it("sends only the keys given, and null to hand one back to the workspace", () => {
     const loader = fakeLoader();

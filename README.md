@@ -220,6 +220,9 @@ const place = () => get()?.update({ padding: { y: phone.matches ? 88 : 20 } });
 phone.addEventListener("change", place);
 place();
 
+// This page's own starting questions (false: none).
+get()?.update({ suggestions: ["Which plan fits a small shop?"] });
+
 // Hand both back to Settings → Messenger.
 get()?.update({ alignment: null, padding: null });
 ```
@@ -300,7 +303,11 @@ Every field is optional; one you leave out keeps the workspace's choice from _Se
 
 **Without code:** mark the element with `data-goya24-inline`, and write the look as the attributes in the last column — `<div data-goya24-inline data-goya24-radius="16" data-goya24-font="lalezar"></div>`. `data-goya24-suggestions="none"` there also hides the starting questions. Where both say something, the object given to `mount()` wins over the element's attributes.
 
-The look does not include the starting questions: those stay as the workspace set them. The loader's own `update({ suggestions })` replaces them for a page; this SDK's `update()` does not carry `suggestions` yet.
+The look does not include the starting questions: those are the page's, set with `update({ suggestions })` — a list of up to 4 questions in place of the workspace's, `false` for none, `null` to hand them back:
+
+```ts
+get()?.update({ suggestions: ["برای شروع کدوم ساز مناسب‌تره؟"] });
+```
 
 ### `Messenger`
 

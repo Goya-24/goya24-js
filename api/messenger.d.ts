@@ -80,6 +80,13 @@ interface UpdateOptions {
         x?: number | null;
         y?: number | null;
     } | null;
+    /**
+     * The starting questions on the messenger's home screen, in place of the
+     * workspace's: up to 4, each up to 80 characters (the loader keeps the
+     * first 4 and leaves out longer ones). `false` shows none — for a page
+     * with its own questions beside a block, say.
+     */
+    suggestions?: string[] | false | null;
 }
 /**
  * How the messenger looks in a block of your page: `mount()`'s second

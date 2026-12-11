@@ -19,7 +19,7 @@ messenger.on("unread", ({ count }) => (badge.textContent = count ? String(count)
 - `launcher: false` hides our bubble for a site that has its own support button — nothing in the corner, nothing under the open panel; you call `open()`.
 - `open()`, `close()`, `toggle()`, `identify(user)`, `destroy()`.
 - `mount(target, look?)` puts it in a block of your page with a look of its own; `unmount()` gives the block back. See below.
-- `update({ launcher, alignment, padding })` moves it, or hides and shows our bubble, after load and without a reload — a route that wants the bubble gone, a page that wants it on the other side. `get()` returns the page's messenger from anywhere; `null` hands a key back to the workspace's setting.
+- `update({ launcher, alignment, padding, suggestions })` moves it, hides and shows our bubble, or sets the page's starting questions, after load and without a reload — a route that wants the bubble gone, a page that wants it on the other side. `get()` returns the page's messenger from anywhere; `null` hands a key back to the workspace's setting.
 - `on(event, handler)` for `ready`, `open`, `close`, `unread`, `error`; returns the unsubscribe.
 - `getState()` → `{ ready, open, unread, inline }`; `ready` is a promise.
 - Calls made before the messenger has booted are queued and run in order.
