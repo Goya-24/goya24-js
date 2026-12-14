@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         # The version comes from `packageManager` in package.json.
 
       - uses: actions/setup-node@v4
@@ -58,7 +58,7 @@ jobs:
         if: matrix.node == 20
         run: pnpm publish:check
 
-      - uses: codecov/codecov-action@v4
+      - uses: codecov/codecov-action@v7
         if: matrix.node == 20
         with:
           files: ./coverage/lcov.info
@@ -72,7 +72,7 @@ jobs:
     needs: check
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 20
