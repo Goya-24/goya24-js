@@ -190,15 +190,15 @@ importers:
 
   packages/nuxt:
     dependencies:
+      '@nuxt/kit':
+        specifier: ^3.15.0
+        version: 3.21.11(magicast@0.5.5)
       '@goya24/messenger':
         specifier: workspace:^
         version: link:../messenger
       '@goya24/vue':
         specifier: workspace:^
         version: link:../vue
-      '@nuxt/kit':
-        specifier: ^3.15.0
-        version: 3.21.11(magicast@0.5.5)
     devDependencies:
       '@nuxt/schema':
         specifier: ^3.15.0

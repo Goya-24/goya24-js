@@ -1,3 +1,5 @@
+<p><img src="https://github.com/Goya-24/goya24-js/raw/main/assets/icon.png" width="64" alt="Goya24"></p>
+
 # @goya24/react
 
 The [goya24](https://goya24.com) support messenger for React and Next.js. A component that mounts it, a provider and a hook that control it. ~1.3 kB on top of `@goya24/messenger`.

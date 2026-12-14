@@ -101,7 +101,11 @@ describe("the plugin, in the browser", () => {
     const app = createApp(Page);
     await install(app, runtime({ key: "d24_pk_abc", locale: "fa", launcher: false }));
 
-    expect(createGoya24).toHaveBeenCalledWith({ key: "d24_pk_abc", locale: "fa", launcher: false });
+    expect(createGoya24).toHaveBeenCalledWith({
+      key: "d24_pk_abc",
+      locale: "fa",
+      launcher: false,
+    });
   });
 });
 

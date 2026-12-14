@@ -122,7 +122,9 @@ describe("createGoya24()", () => {
         return h("button", { onClick: () => this.$goya24.toggle() }, "toggle");
       },
     });
-    const wrapper = mount(Legacy, { global: { plugins: [createGoya24({ key: "d24_pk_abc" })] } });
+    const wrapper = mount(Legacy, {
+      global: { plugins: [createGoya24({ key: "d24_pk_abc" })] },
+    });
     wrapper.find("button").trigger("click");
     expect(messenger.toggle).toHaveBeenCalledOnce();
   });
@@ -139,13 +141,15 @@ describe("the handle", () => {
   it("passes close() and identify() through, and is inert after destroy()", () => {
     const Controls = defineComponent({
       setup() {
-        const goya = useGoya24();
-        goya.identify({ email: "s@example.com" });
-        goya.close();
+        const goya24 = useGoya24();
+        goya24.identify({ email: "s@example.com" });
+        goya24.close();
         return () => h("span");
       },
     });
-    const wrapper = mount(Controls, { global: { plugins: [createGoya24({ key: "d24_pk_abc" })] } });
+    const wrapper = mount(Controls, {
+      global: { plugins: [createGoya24({ key: "d24_pk_abc" })] },
+    });
     expect(messenger.identify).toHaveBeenCalledWith({ email: "s@example.com" });
     expect(messenger.close).toHaveBeenCalledOnce();
 
@@ -167,9 +171,9 @@ describe("the handle", () => {
     // before the app has mounted and the messenger exists. Kept, then sent.
     const AppPage = defineComponent({
       setup() {
-        const goya = useGoya24();
-        goya.update({ launcher: false, alignment: "left" });
-        return () => h("button", { onClick: () => goya.update({ launcher: null }) }, "home");
+        const goya24 = useGoya24();
+        goya24.update({ launcher: false, alignment: "left" });
+        return () => h("button", { onClick: () => goya24.update({ launcher: null }) }, "home");
       },
     });
     const wrapper = mount(AppPage, {
@@ -285,11 +289,14 @@ describe("the handle's mount() and unmount()", () => {
   it("put the messenger in an element of the page's own, and give it back", () => {
     const Faq = defineComponent({
       setup() {
-        const goya = useGoya24();
+        const goya24 = useGoya24();
         return () =>
           h("div", [
-            h("button", { id: "here", onClick: () => goya.mount("#faq-chat", { voice: false }) }),
-            h("button", { id: "done", onClick: goya.unmount }),
+            h("button", {
+              id: "here",
+              onClick: () => goya24.mount("#faq-chat", { voice: false }),
+            }),
+            h("button", { id: "done", onClick: goya24.unmount }),
           ]);
       },
     });

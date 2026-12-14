@@ -1,3 +1,5 @@
+<p><img src="https://github.com/Goya-24/goya24-js/raw/main/assets/icon.png" width="64" alt="Goya24"></p>
+
 # @goya24/nuxt
 
 Nuxt 3 module for the [goya24](https://goya24.com) support messenger.

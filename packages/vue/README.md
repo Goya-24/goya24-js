@@ -1,3 +1,5 @@
+<p><img src="https://github.com/Goya-24/goya24-js/raw/main/assets/icon.png" width="64" alt="Goya24"></p>
+
 # @goya24/vue
 
 The [goya24](https://goya24.com) support messenger for Vue 3. A plugin that mounts it, a composable that controls it. ~0.8 kB on top of `@goya24/messenger`.
