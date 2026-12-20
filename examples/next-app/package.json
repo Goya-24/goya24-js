@@ -9,12 +9,12 @@
   "dependencies": {
     "@goya24/react": "workspace:*",
     "next": "^16.5.1",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
-    "@types/react": "^19.0.2",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.2",
     "typescript": "^5.7.2"
   }
