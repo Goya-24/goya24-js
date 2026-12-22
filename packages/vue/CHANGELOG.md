@@ -1,5 +1,16 @@
 # @goya24/vue
 
+## 0.5.0
+
+### Minor Changes
+
+- [#44](https://github.com/Goya-24/goya24-js/pull/44) [`46549cf`](https://github.com/Goya-24/goya24-js/commit/46549cfdc68e4a948aeaa94d65c32777ffc40214) Thanks [@Reso-Dev](https://github.com/Reso-Dev)! - JWT (HS256) identity handoff: `userToken` on `load()` and the wrapper options, written on the loader tag as `data-user-token`, and `logout()` to end a verified session. `user.token` is also accepted. Legacy HMAC `user.id` + `user.hash` still works; a JWT takes precedence when both are given. Sign the token on your server — never put the signing key in the browser.
+
+### Patch Changes
+
+- Updated dependencies [[`ef57908`](https://github.com/Goya-24/goya24-js/commit/ef57908c1de1fd8c3f792c628b3240d60a32bb23), [`46549cf`](https://github.com/Goya-24/goya24-js/commit/46549cfdc68e4a948aeaa94d65c32777ffc40214)]:
+  - @goya24/messenger@0.5.0
+
 ## 0.4.1
 
 ### Patch Changes
