@@ -17,8 +17,13 @@ interface Goya24Handle {
     open: () => void;
     close: () => void;
     toggle: () => void;
-    /** Tell the messenger who is signed in. Prefer the `user` prop for a proven identity. */
+    /** Tell the messenger who is signed in. Prefer `userToken` (or the `user` prop) for a proven identity. */
     identify: (user: User) => void;
+    /**
+     * End a verified session. Resolves once the messenger is gone. Mount
+     * again afterwards, without a token, to bring it back as anonymous.
+     */
+    logout: () => Promise<void>;
     /**
      * Move the messenger, or take our launcher away and bring it back, without
      * reloading it — from a page deep under the provider that wants the bubble

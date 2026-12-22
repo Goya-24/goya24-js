@@ -19,7 +19,7 @@ messenger.on("unread", ({ count }) => (badge.textContent = count ? String(count)
 
 - `load(options)` puts the messenger on the page, or adopts a script tag that is already there. Idempotent.
 - `launcher: false` hides our bubble for a site that has its own support button — nothing in the corner, nothing under the open panel; you call `open()`.
-- `open()`, `close()`, `toggle()`, `identify(user)`, `destroy()`.
+- `open()`, `close()`, `toggle()`, `identify(user)`, `logout()`, `destroy()`.
 - `mount(target, look?)` puts it in a block of your page with a look of its own; `unmount()` gives the block back. See below.
 - `update({ launcher, alignment, padding, suggestions })` moves it, hides and shows our bubble, or sets the page's starting questions, after load and without a reload — a route that wants the bubble gone, a page that wants it on the other side. `get()` returns the page's messenger from anywhere; `null` hands a key back to the workspace's setting.
 - `on(event, handler)` for `ready`, `open`, `close`, `unread`, `error`; returns the unsubscribe.
@@ -69,6 +69,36 @@ The look — every field optional, and the same as the `data-goya24-*` attribute
 
 Every field is optional; one you leave out keeps the workspace's choice from _Settings → Messenger_. goya24 checks every value again — a colour must parse, a picture must be https or an image `data:` URL — and draws text as text. Strings are cut at 300 characters (`avatar` at 20,000). A value of the wrong shape (a number for `title`, `"16px"` for `radius`) is left out with a warning in the console; the other fields still apply.
 
-Full documentation, the options table and the identity signing notes are in the [repository README](https://github.com/Goya-24/goya24-js#readme).
+## Identifying the signed-in customer
+
+**JWT (HS256) is the recommended method.** Pass the token your server signed as `userToken`; it is written on the loader tag as `data-user-token`. `user.token` is also accepted. The legacy HMAC (`user.id` + `user.hash`) still works; if both are given, the JWT wins.
+
+```ts
+const messenger = load({ key: "d24_pk_…", userToken: tokenFromYourServer });
+
+// On sign-out:
+await messenger.logout();
+load({ key: "d24_pk_…" });
+```
+
+Sign on your server (Node example):
+
+```js
+import { createHmac } from "node:crypto";
+
+function signUserToken(user, secret = process.env.GOYA24_IDENTITY_SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ sub: user.id, name: user.name, email: user.email, iat: now, exp: now + 3600 }),
+  ).toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+  return `${header}.${payload}.${sig}`;
+}
+```
+
+**JWT signing must happen only on your backend.** Never put `identity_secret` in client or browser code, a public env var, or a git repository.
+
+Full documentation and the options table are in the [repository README](https://github.com/Goya-24/goya24-js#readme).
 
 MIT © Goya24

@@ -24,6 +24,7 @@ function inert(): Goya24 {
     close: nothing,
     toggle: nothing,
     identify: nothing,
+    logout: () => Promise.resolve(),
     update: nothing,
     mount: nothing,
     unmount: nothing,

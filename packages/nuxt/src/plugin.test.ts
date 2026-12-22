@@ -89,6 +89,7 @@ describe("the plugin, in the browser", () => {
       handle.open();
       handle.update({ launcher: false });
       handle.identify({ email: "s@example.com" });
+      void handle.logout();
       handle.mount("#help", { font: "lalezar" });
       handle.unmount();
     }).not.toThrow();
@@ -105,6 +106,18 @@ describe("the plugin, in the browser", () => {
       key: "d24_pk_abc",
       locale: "fa",
       launcher: false,
+    });
+  });
+
+  it("passes a JWT from runtime config through to the messenger", async () => {
+    vi.stubGlobal("window", {});
+    const app = createApp(Page);
+    await install(app, runtime({ key: "d24_pk_abc", userToken: "jwt.for.sara" }));
+
+    expect(createGoya24).toHaveBeenCalledWith({
+      key: "d24_pk_abc",
+      launcher: true,
+      userToken: "jwt.for.sara",
     });
   });
 });

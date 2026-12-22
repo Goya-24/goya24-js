@@ -27,7 +27,35 @@ const { open, state } = useGoya24();
 </template>
 ```
 
-`useGoya24()` returns `open`, `close`, `toggle`, `identify(user)`, `update(options)`, `mount(target, look?)`, `unmount()`, `destroy` and a reactive `state` (`ready`, `open`, `unread`, `inline`). A site with its own bubble passes `launcher: false` to `createGoya24()` and opens the panel from it; ours is then not drawn at all. `update({ launcher, alignment, padding })` changes those after load without a reload — from the `setup()` of a route that wants the bubble gone, say; `null` hands a key back to the workspace's setting. It is also available as `this.$goya24` in the Options API. The messenger mounts after `app.mount()` and is removed on `app.unmount()`; calls made during a component's `setup()` are kept until then.
+`useGoya24()` returns `open`, `close`, `toggle`, `identify(user)`, `logout()`, `update(options)`, `mount(target, look?)`, `unmount()`, `destroy` and a reactive `state` (`ready`, `open`, `unread`, `inline`).
+
+**JWT (HS256) is the recommended way to prove who is signed in.** Pass the token your server signed as `userToken` in `createGoya24()`. On sign-out, `useGoya24().logout()` ends the verified session. The legacy HMAC (`user.id` + `user.hash`) still works.
+
+```ts
+app.use(
+  createGoya24({
+    key: import.meta.env.VITE_GOYA24_KEY,
+    userToken: tokenFromYourServer,
+  }),
+);
+```
+
+```js
+// Server only — never ship identity_secret to the browser.
+import { createHmac } from "node:crypto";
+
+function signUserToken(user, secret = process.env.GOYA24_IDENTITY_SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ sub: user.id, name: user.name, email: user.email, iat: now, exp: now + 3600 }),
+  ).toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+  return `${header}.${payload}.${sig}`;
+}
+```
+
+**JWT signing must happen only on your backend.** Never put `identity_secret` in client or browser code, a `VITE_*` variable, or a git repository. A site with its own bubble passes `launcher: false` to `createGoya24()` and opens the panel from it; ours is then not drawn at all. `update({ launcher, alignment, padding })` changes those after load without a reload — from the `setup()` of a route that wants the bubble gone, say; `null` hands a key back to the workspace's setting. It is also available as `this.$goya24` in the Options API. The messenger mounts after `app.mount()` and is removed on `app.unmount()`; calls made during a component's `setup()` are kept until then.
 
 ## In a block of the page
 

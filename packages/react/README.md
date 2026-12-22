@@ -31,7 +31,32 @@ function SupportButton() {
 </Goya24Provider>;
 ```
 
-The package is a client module (`"use client"`), so it drops straight into a Next.js App Router layout. Props mirror the core's options (`origin`, `locale`, `theme`, `alignment`, `padding`, `launcher`, `user`) plus `onReady`, `onOpen`, `onClose`, `onUnread(count)` and `onError(reason)`. Changing `user` after mount announces the new person as a claim; a proven identity (`id` + `hash`) has to be present at mount.
+The package is a client module (`"use client"`), so it drops straight into a Next.js App Router layout. Props mirror the core's options (`origin`, `locale`, `theme`, `alignment`, `padding`, `launcher`, `user`, `userToken`) plus `onReady`, `onOpen`, `onClose`, `onUnread(count)` and `onError(reason)`. Changing `user` after mount announces the new person as a claim; a proven identity has to be present at mount. Changing `userToken` reloads the messenger so the new JWT is there at boot.
+
+**JWT (HS256) is the recommended way to prove who is signed in.** Fetch `userToken` from your backend and pass it to `<Goya24>` or `<Goya24Provider>`. On sign-out, `useGoya24().logout()` ends the verified session. The legacy HMAC (`user.id` + `user.hash`) still works.
+
+```tsx
+<Goya24Provider workspaceKey="d24_pk_…" userToken={tokenFromYourServer}>
+  <App />
+</Goya24Provider>
+```
+
+```js
+// Server only — never ship identity_secret to the browser.
+import { createHmac } from "node:crypto";
+
+function signUserToken(user, secret = process.env.GOYA24_IDENTITY_SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ sub: user.id, name: user.name, email: user.email, iat: now, exp: now + 3600 }),
+  ).toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+  return `${header}.${payload}.${sig}`;
+}
+```
+
+**JWT signing must happen only on your backend.** Never put `identity_secret` in client or browser code, a `NEXT_PUBLIC_*` variable, or a git repository.
 
 Changing `launcher`, `alignment` or `padding` moves the messenger that is already on the page — no reload, so an open conversation stays. A route that wants our bubble gone passes `launcher={false}` while it is on screen; dropping a prop hands it back to the workspace's setting. From a component under the provider, `useGoya24().update({ launcher: false })` does the same.
 

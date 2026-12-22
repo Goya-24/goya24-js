@@ -17,7 +17,7 @@ The messenger itself, the goya24 API and the goya24 website are covered by the s
 
 - It injects one `<script>` tag from your configured `origin` and one `<iframe>` from the same origin. It reads nothing else from your page.
 - Messages between the page and the frame are checked against that origin on both sides.
-- The claimed identity you pass (`email`, `name`, `traits`) is sent to your own workspace and nowhere else. A **proven** identity requires an HMAC computed on your server; the SDK never sees your signing key and must not — do not ship it to the browser.
+- The claimed identity you pass (`email`, `name`, `traits`) is sent to your own workspace and nowhere else. A **proven** identity is a JWT (HS256) signed on your server — the recommended method — or the legacy HMAC of the user id. The SDK never sees your signing key and must not — do not ship `identity_secret` to the browser.
 
 ## Supported versions
 

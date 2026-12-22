@@ -25,4 +25,17 @@ describe("resolveOptions()", () => {
   it("works with nothing in runtime config", () => {
     expect(resolveOptions({ key: "d24_pk_abc" }, undefined)).toEqual({ key: "d24_pk_abc" });
   });
+
+  it("carries a JWT from nuxt.config or from runtime config", () => {
+    expect(resolveOptions({ key: "d24_pk_abc", userToken: "jwt.from.config" }, undefined)).toEqual({
+      key: "d24_pk_abc",
+      userToken: "jwt.from.config",
+    });
+    expect(
+      resolveOptions({ key: "d24_pk_abc" }, { goya24: { userToken: "jwt.from.runtime" } }),
+    ).toEqual({
+      key: "d24_pk_abc",
+      userToken: "jwt.from.runtime",
+    });
+  });
 });

@@ -84,6 +84,7 @@ function normalise(options: MessengerOptions): Normalised {
 function tagUser(user: User): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (user.id !== undefined) out.id = String(user.id);
+  if (user.token) out.token = user.token;
   if (user.hash) out.hash = user.hash;
   if (user.email) out.email = user.email;
   if (user.name) out.name = user.name;
@@ -91,6 +92,11 @@ function tagUser(user: User): Record<string, unknown> {
   if (user.plan) out.plan = user.plan;
   if (user.traits && Object.keys(user.traits).length) out.traits = user.traits;
   return out;
+}
+
+/** A JWT the loader should put on the tag, or empty when there is none. */
+function tokenOf(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 /** The `identify()` payload: a claim, in the shape the messenger stores. */
@@ -212,6 +218,7 @@ class MessengerImpl implements Messenger {
   private readonly detach: Array<() => void> = [];
   private state: MessengerState = { ready: false, open: false, unread: 0, inline: false };
   private resolveReady: () => void = () => {};
+  private finishLogout: (() => void) | null = null;
   private readonly warnedOld = new Set<string>();
 
   constructor(readonly options: Normalised) {
@@ -245,6 +252,10 @@ class MessengerImpl implements Messenger {
     // draw it, and an attribute saying "yes, the normal thing" is one more
     // thing to get wrong in a tag manager.
     if (this.options.launcher === false) script.dataset.launcher = "none";
+    // JWT first: the loader prefers `data-user-token` over anything in
+    // `data-user`. Legacy HMAC (`id` + `hash`) still rides on `data-user`.
+    const userToken = tokenOf(this.options.userToken);
+    if (userToken) script.dataset.userToken = userToken;
     if (this.options.user) script.dataset.user = JSON.stringify(tagUser(this.options.user));
     script.addEventListener("load", () => {
       if (window.dastyar24) this.attach(window.dastyar24);
@@ -332,6 +343,40 @@ class MessengerImpl implements Messenger {
   identify(user: User): void {
     if (!user || typeof user !== "object") return;
     this.call((api) => api.identify(claim(user)));
+  }
+
+  logout(): Promise<void> {
+    if (this.destroyed) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      this.finishLogout = resolve;
+      this.call((api) => {
+        const done = () => {
+          this.finishLogout = null;
+          // The loader's logout() already took the frame down. Drop our
+          // instance too, so load() can start the next session.
+          this.destroy();
+          resolve();
+        };
+        if (typeof api.logout !== "function") {
+          this.finishLogout = null;
+          this.old(
+            "logout()",
+            "the verified session was left as it was. Call destroy() and load() again.",
+          );
+          resolve();
+          return;
+        }
+        try {
+          Promise.resolve(api.logout()).then(done, (error: unknown) => {
+            console.error(error);
+            done();
+          });
+        } catch (error) {
+          console.error(error);
+          done();
+        }
+      });
+    });
   }
 
   /**
@@ -426,5 +471,8 @@ class MessengerImpl implements Messenger {
     this.handlers.clear();
     this.state = { ready: false, open: false, unread: 0, inline: false };
     if (current === this) current = null;
+    const finish = this.finishLogout;
+    this.finishLogout = null;
+    finish?.();
   }
 }

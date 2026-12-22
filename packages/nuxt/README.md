@@ -37,6 +37,25 @@ const { open, state } = useGoya24();
 
 `useGoya24()` works in any component, including while the page is rendered on the server. The messenger itself only ever loads in the browser; on the server the handle does nothing and `state` says not ready yet. Without a key the messenger never loads, the browser console says so once, and the page still renders.
 
+**JWT (HS256) is the recommended way to prove who is signed in.** Put the token your server signed in `goya24.userToken` (or `runtimeConfig.public.goya24.userToken`) for that request. On sign-out, `useGoya24().logout()` ends the verified session. The legacy HMAC (`user.id` + `user.hash`) still works.
+
+```js
+// Server only — a Nuxt server route, never a public env var.
+import { createHmac } from "node:crypto";
+
+function signUserToken(user, secret = process.env.GOYA24_IDENTITY_SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ sub: user.id, name: user.name, email: user.email, iat: now, exp: now + 3600 }),
+  ).toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+  return `${header}.${payload}.${sig}`;
+}
+```
+
+**JWT signing must happen only on your backend.** Never put `identity_secret` in client code, `NUXT_PUBLIC_*`, or a git repository. The browser only receives the signed `userToken`.
+
 ## In a block of the page
 
 `<Goya24Inline>` is registered by the module: use it in any page, no import. It puts the messenger in a block of your page instead of its corner — open, filling the block, with no bubble and no close or expand button — restyles it when `look` changes, and gives it back when the page goes.

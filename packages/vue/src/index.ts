@@ -44,8 +44,13 @@ export interface Goya24 {
   open: () => void;
   close: () => void;
   toggle: () => void;
-  /** Tell the messenger who is signed in. Prefer `user` in the plugin options for a proven identity. */
+  /** Tell the messenger who is signed in. Prefer `userToken` in the plugin options for a proven identity. */
   identify: (user: User) => void;
+  /**
+   * End a verified session. Resolves once the messenger is gone. Load
+   * again afterwards, without a token, to bring it back as anonymous.
+   */
+  logout: () => Promise<void>;
   /**
    * Move the messenger, or take our launcher away and bring it back, without
    * reloading it — from a route's `setup()` that wants the bubble gone while
@@ -96,6 +101,7 @@ export function createGoya24(options: MessengerOptions): Plugin {
       let messenger: Messenger | null = null;
       let destroyed = false;
       const offs: Array<() => void> = [];
+      const logoutWaiters: Array<() => void> = [];
       // A component's setup() runs before the app has mounted, and so before
       // the messenger exists. Calls made then are kept, not dropped.
       const pending: Array<(messenger: Messenger) => void> = [];
@@ -130,6 +136,7 @@ export function createGoya24(options: MessengerOptions): Plugin {
         messenger?.destroy();
         messenger = null;
         state.value = { ready: false, open: false, unread: 0, inline: false };
+        for (const resolve of logoutWaiters.splice(0)) resolve();
       };
 
       const handle: Goya24 = {
@@ -137,6 +144,25 @@ export function createGoya24(options: MessengerOptions): Plugin {
         close: () => call((m) => m.close()),
         toggle: () => call((m) => m.toggle()),
         identify: (user) => call((m) => m.identify(user)),
+        logout: () =>
+          new Promise<void>((resolve) => {
+            if (destroyed) {
+              resolve();
+              return;
+            }
+            logoutWaiters.push(resolve);
+            const settle = () => {
+              const at = logoutWaiters.indexOf(resolve);
+              if (at >= 0) logoutWaiters.splice(at, 1);
+              resolve();
+            };
+            call((m) => {
+              void Promise.resolve(m.logout()).then(() => {
+                state.value = { ready: false, open: false, unread: 0, inline: false };
+                settle();
+              }, settle);
+            });
+          }),
         update: (options) => call((m) => m.update(options)),
         mount: (target, look) => {
           claimed = target;

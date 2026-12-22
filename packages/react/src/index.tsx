@@ -49,8 +49,13 @@ export interface Goya24Handle {
   open: () => void;
   close: () => void;
   toggle: () => void;
-  /** Tell the messenger who is signed in. Prefer the `user` prop for a proven identity. */
+  /** Tell the messenger who is signed in. Prefer `userToken` (or the `user` prop) for a proven identity. */
   identify: (user: User) => void;
+  /**
+   * End a verified session. Resolves once the messenger is gone. Mount
+   * again afterwards, without a token, to bring it back as anonymous.
+   */
+  logout: () => Promise<void>;
   /**
    * Move the messenger, or take our launcher away and bring it back, without
    * reloading it — from a page deep under the provider that wants the bubble
@@ -111,6 +116,7 @@ function useMessenger(props: Goya24Props): Goya24Handle {
     padding,
     launcher,
     user,
+    userToken,
     onReady,
     onOpen,
     onClose,
@@ -144,6 +150,8 @@ function useMessenger(props: Goya24Props): Goya24Handle {
   // what changed since.
   const appliedLayout = useRef<typeof layout | null>(null);
   const initialUser = useRef(user);
+  const latestUserToken = useRef(userToken);
+  latestUserToken.current = userToken;
 
   useEffect(() => {
     const now = latestLayout.current;
@@ -159,6 +167,7 @@ function useMessenger(props: Goya24Props): Goya24Handle {
       if (now.paddingY !== undefined) options.padding.y = now.paddingY;
     }
     if (initialUser.current) options.user = initialUser.current;
+    if (latestUserToken.current) options.userToken = latestUserToken.current;
 
     const instance = load(options);
     messenger.current = instance;
@@ -200,7 +209,9 @@ function useMessenger(props: Goya24Props): Goya24Handle {
       messenger.current = null;
       appliedLayout.current = null;
     };
-  }, [workspaceKey, origin, locale, theme]);
+    // A JWT is part of the boot: a new token (or none, after sign-out) is a
+    // different proven identity, so the messenger is loaded again.
+  }, [workspaceKey, origin, locale, theme, userToken]);
 
   // A prop that went away is sent as null: the workspace's own setting, or
   // the default, takes over again — the same as never having passed it.
@@ -219,8 +230,9 @@ function useMessenger(props: Goya24Props): Goya24Handle {
   }, [launcher, alignment, paddingX, paddingY]);
 
   // A user who signs in after the messenger mounted is told about as a
-  // claim. A proven identity (id + hash) has to be there at mount, because
-  // it travels in the boot URL; changing it later cannot re-sign the boot.
+  // claim. A proven identity (a JWT, or the legacy id + hash) has to be
+  // there at mount, because it travels in the boot URL; changing it later
+  // cannot re-sign the boot.
   const userKey = user ? JSON.stringify(user) : "";
   const lastUserKey = useRef(userKey);
   useEffect(() => {
@@ -234,6 +246,12 @@ function useMessenger(props: Goya24Props): Goya24Handle {
   const toggle = useCallback(() => messenger.current?.toggle(), []);
   const identify = useCallback((who: User) => messenger.current?.identify(who), []);
   const update = useCallback((options: UpdateOptions) => messenger.current?.update(options), []);
+  const logout = useCallback(async () => {
+    await messenger.current?.logout();
+    setReady(false);
+    setOpen(false);
+    setUnread(0);
+  }, []);
 
   return useMemo(
     () => ({
@@ -242,13 +260,14 @@ function useMessenger(props: Goya24Props): Goya24Handle {
       toggle,
       identify,
       update,
+      logout,
       mount: mountBlock,
       unmount: unmountBlock,
       ready,
       isOpen,
       unreadCount,
     }),
-    [open, close, toggle, identify, update, ready, isOpen, unreadCount],
+    [open, close, toggle, identify, update, logout, ready, isOpen, unreadCount],
   );
 }
 

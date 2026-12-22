@@ -145,6 +145,51 @@ Set the key in the environment as `NUXT_PUBLIC_GOYA24_KEY` (or as `goya24.key` i
 
 Tell the messenger who is talking so the agent can look up their orders instead of asking who they are.
 
+**JWT (HS256) is the recommended method.** Your server signs a short-lived token with the signing key from _Settings → Install_ (`identity_secret`). Every field in a valid token (`sub`, and optionally `name`, `email`, `phone`, `plan`, `attributes`) is stored as a verified fact. Fetch the token from your own authenticated backend; never sign in the browser.
+
+```ts
+// Browser: the token came from your server. The signing key stays there.
+const messenger = load({
+  key: "d24_pk_…",
+  userToken: tokenFromYourServer,
+});
+```
+
+A short server-side signing example (Node). `GOYA24_IDENTITY_SECRET` is the workspace signing key; keep it in server environment variables only:
+
+```js
+import { createHmac } from "node:crypto";
+
+function signUserToken(user, secret = process.env.GOYA24_IDENTITY_SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: user.id,
+      name: user.name,
+      email: user.email,
+      iat: now,
+      exp: now + 3600, // one hour; never more than 24 hours
+    }),
+  ).toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+  return `${header}.${payload}.${sig}`;
+}
+```
+
+**JWT signing must happen only on your backend.** Never put `identity_secret` in client or browser code, a mobile app bundle, a public env var (`NEXT_PUBLIC_*`, `VITE_*`, `NUXT_PUBLIC_*`, `PUBLIC_*`), or a git repository. The browser only ever receives the signed `userToken`.
+
+When the customer signs out, end the verified session and load the messenger again without a token:
+
+```ts
+await messenger.logout();
+load({ key: "d24_pk_…" });
+```
+
+### Legacy HMAC (backward compatible)
+
+Existing integrations that pass `user.id` and `user.hash` still work. `hash` is HMAC-SHA256 of the id, hex, computed on your server with the same signing key. That proves the id alone; `name`, `email` and the rest travel as unverified claims. Prefer a JWT for new work. If both a JWT and a legacy `user` are given, the JWT wins.
+
 ```ts
 load({
   key: "d24_pk_…",
@@ -160,9 +205,9 @@ load({
 });
 ```
 
-With `id` and `hash` the identity is **proven**: your server signs the id with the key from _Settings → Install_, and the messenger checks the signature before trusting anything. Without them the details are still sent, as a **claim** — useful, and the inbox marks it as one.
+Without a JWT or a legacy hash the details are still sent, as a **claim** — useful, and the inbox marks it as one.
 
-A proven identity has to be there when the messenger loads, because it travels in the boot request. Someone who signs in later can be announced with `identify(user)`; that is a claim.
+A proven identity has to be there when the messenger loads, because it travels in the boot request. Someone who signs in later can be announced with `identify(user)`; that is a claim. To switch to a newly signed JWT, call `destroy()` and `load()` again (the React wrapper reloads when `userToken` changes).
 
 ## API
 
@@ -180,6 +225,7 @@ Puts the messenger on the page, or adopts one the site's script tag already inst
 | `padding`   | `{ x?: number; y?: number }` | `20`                 |
 | `launcher`  | `boolean`                    | `true`               |
 | `user`      | `User`                       | —                    |
+| `userToken` | `string`                     | —                    |
 
 `launcher: false` is for a site that has drawn its own support button: our bubble is not drawn at all, the shut messenger takes no space and no clicks anywhere on the page, and the open panel has no bubble under it either — its header's close button is the way out. Open it yourself with `open()`, and follow `on("unread", …)` for a badge. Everything else about the messenger is unchanged.
 
@@ -315,6 +361,7 @@ get()?.update({ suggestions: ["برای شروع کدوم ساز مناسب‌ت
 | --------------------------------- | ------------------------------------------------------------------------ |
 | `open()` / `close()` / `toggle()` | Show or hide the panel. In a block, `close()` and `toggle()` do nothing. |
 | `identify(user)`                  | Tell the messenger who is signed in. Safe before it is ready.            |
+| `logout()`                        | End a verified session. Then `load()` again, without a token.            |
 | `update(options)`                 | Move it, or hide and show our launcher, without a reload. See above.     |
 | `mount(target, look?)`            | Put it in a block of the page, with a look of its own. See above.        |
 | `unmount()`                       | Give the block back: to a `data-goya24-inline` element, else the corner. |

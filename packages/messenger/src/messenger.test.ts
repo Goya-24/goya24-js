@@ -26,6 +26,7 @@ function fakeLoader() {
     close: vi.fn(() => emit("state", { open: false })),
     toggle: vi.fn(() => emit("state", { open: !state.open })),
     update: vi.fn(),
+    logout: vi.fn(() => Promise.resolve()),
     getState: () => ({ ...state }),
     on: vi.fn((name: string, handler: (detail: unknown) => void) => {
       let set = listeners.get(name);
@@ -143,7 +144,30 @@ describe("load()", () => {
     expect(script.src).toBe("https://support.shop.example/widget.js");
     expect(script.dataset.locale).toBeUndefined();
     expect(script.dataset.user).toBeUndefined();
+    expect(script.dataset.userToken).toBeUndefined();
     expect(script.dataset.launcher).toBeUndefined();
+  });
+
+  it("puts a JWT on the tag as data-user-token, and still carries a legacy user", () => {
+    load({
+      key: "d24_pk_abc",
+      userToken: "  jwt.for.sara  ",
+      user: { id: "u1", hash: "h1", name: "Sara" },
+    });
+    const script = tag();
+    expect(script.dataset.userToken).toBe("jwt.for.sara");
+    expect(JSON.parse(script.dataset.user!)).toEqual({ id: "u1", hash: "h1", name: "Sara" });
+  });
+
+  it("carries user.token inside data-user when that is how the JWT was given", () => {
+    load({ key: "d24_pk_abc", user: { token: "jwt.for.sara", name: "Sara" } });
+    expect(JSON.parse(tag().dataset.user!)).toEqual({ token: "jwt.for.sara", name: "Sara" });
+    expect(tag().dataset.userToken).toBeUndefined();
+  });
+
+  it("leaves out an empty userToken", () => {
+    load({ key: "d24_pk_abc", userToken: "   " });
+    expect(tag().dataset.userToken).toBeUndefined();
   });
 
   it("refuses a missing key or a bad origin before touching the page", () => {
@@ -510,6 +534,88 @@ describe("state and events", () => {
     messenger.on("error", handler);
     tag().dispatchEvent(new Event("load"));
     expect(handler).toHaveBeenCalledWith({ reason: expect.stringContaining("installed nothing") });
+  });
+});
+
+describe("logout()", () => {
+  it("asks the loader to end the session, then lets load() start over", async () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc", userToken: "jwt.for.sara" });
+    arrive(loader);
+
+    await messenger.logout();
+
+    expect(loader.api.logout).toHaveBeenCalledOnce();
+    expect(loader.api.destroy).toHaveBeenCalledOnce();
+    expect(get()).toBeNull();
+    expect(document.head.querySelector("script")).toBeNull();
+
+    const again = load({ key: "d24_pk_abc" });
+    expect(again).not.toBe(messenger);
+    expect(tag().dataset.userToken).toBeUndefined();
+  });
+
+  it("is queued until the loader arrives", async () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    const done = messenger.logout();
+    expect(loader.api.logout).not.toHaveBeenCalled();
+
+    arrive(loader);
+    await done;
+
+    expect(loader.api.logout).toHaveBeenCalledOnce();
+    expect(get()).toBeNull();
+  });
+
+  it("says once, and does not throw, when the loader is older than logout()", async () => {
+    const loader = fakeLoader();
+    window.dastyar24 = { identify: loader.api.identify, destroy: loader.api.destroy };
+    window.__dastyar24Loaded = true;
+    const messenger = load({ key: "d24_pk_abc" });
+
+    await messenger.logout();
+    await messenger.logout();
+
+    expect(console.warn).toHaveBeenCalledOnce();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("has no logout()"));
+    expect(get()).toBe(messenger);
+  });
+
+  it("still takes the messenger down when the loader's logout() rejects", async () => {
+    const loader = fakeLoader();
+    loader.api.logout.mockRejectedValue(new Error("frame gone"));
+    const messenger = load({ key: "d24_pk_abc" });
+    arrive(loader);
+
+    await messenger.logout();
+
+    expect(console.error).toHaveBeenCalled();
+    expect(get()).toBeNull();
+  });
+
+  it("still takes the messenger down when the loader's logout() throws", async () => {
+    const loader = fakeLoader();
+    loader.api.logout.mockImplementation(() => {
+      throw new Error("old promise");
+    });
+    const messenger = load({ key: "d24_pk_abc" });
+    arrive(loader);
+
+    await messenger.logout();
+
+    expect(console.error).toHaveBeenCalled();
+    expect(get()).toBeNull();
+  });
+
+  it("resolves at once after destroy(), and when destroy() cuts a queued logout short", async () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    const queued = messenger.logout();
+    messenger.destroy();
+    await queued;
+    await messenger.logout();
+    expect(loader.api.logout).not.toHaveBeenCalled();
   });
 });
 

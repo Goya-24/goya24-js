@@ -9,15 +9,27 @@ type Alignment = "left" | "right";
 /**
  * Who is signed in on your site.
  *
- * With `id` and `hash` the identity is **proven**: `hash` is the HMAC of `id`
- * computed by your server with the signing key from Settings → Install, and
- * the messenger checks it before trusting a word of it. Without them the
- * details are sent as a **claim** — useful, but the inbox marks it as one.
+ * The recommended proof is a JWT (`userToken` on `load()`, or `token` here):
+ * your server signs it with the signing key from Settings → Install, and
+ * every field in a valid token is stored as verified. The legacy HMAC
+ * (`id` + `hash`) still proves the id alone. Without either, the details
+ * are sent as a **claim** — useful, but the inbox marks it as one.
+ *
+ * Sign on your server. Never put the signing key in browser code.
  */
 interface User {
-    /** Your own id for the customer. Required for a proven identity. */
+    /** Your own id for the customer. Required for a legacy HMAC identity. */
     id?: string;
-    /** HMAC-SHA256 of `id`, hex, computed server-side with your signing key. */
+    /**
+     * A JWT (HS256) your server signed for this customer. The loader reads
+     * `token` inside `data-user` when `data-user-token` is not set; prefer
+     * `userToken` on `load()`.
+     */
+    token?: string;
+    /**
+     * Legacy: HMAC-SHA256 of `id`, hex, computed server-side with your
+     * signing key. Prefer a JWT (`userToken`) for new work.
+     */
     hash?: string;
     email?: string;
     name?: string;
@@ -64,6 +76,15 @@ interface MessengerOptions {
     launcher?: boolean;
     /** The signed-in customer, if any. Can also be given later with `identify()`. */
     user?: User;
+    /**
+     * A JWT (HS256) your server signed for the signed-in customer. Written
+     * on the loader tag as `data-user-token`. Takes precedence over the
+     * legacy HMAC `user` (`id` + `hash`) and over `user.token`.
+     *
+     * Sign it on your server with the key from Settings → Install. Never
+     * put that key in browser or app-bundle code.
+     */
+    userToken?: string;
 }
 /**
  * What `update()` changes once the messenger is on the page, without
@@ -174,8 +195,20 @@ interface Messenger {
     close(): void;
     /** Open or close the panel. Does nothing while the messenger is in a block of the page. */
     toggle(): void;
-    /** Tell the messenger who is signed in. Safe to call before it is ready. */
+    /**
+     * Tell the messenger who is signed in. Safe to call before it is ready.
+     * After boot this is always a claim: a JWT or legacy HMAC has to be
+     * there when the messenger loads.
+     */
     identify(user: User): void;
+    /**
+     * End a verified session: forget this visitor, drop what the messenger
+     * remembers of them, and take the frame down. Resolves once that is
+     * done (or at once if the loader has no `logout()`). Call `load()` again
+     * afterwards, without a token, to bring the messenger back as anonymous.
+     * Safe to call before the messenger is ready.
+     */
+    logout(): Promise<void>;
     /**
      * Move the messenger, or take our launcher away and bring it back, without
      * reloading it: a route that wants the bubble gone, a page that wants it on
@@ -231,6 +264,7 @@ interface LoaderApi {
     update?(options: Record<string, unknown>): void;
     mount?(target: Element | string, look?: Record<string, unknown>): void;
     unmount?(): void;
+    logout?(): Promise<void> | void;
     getState?(): Partial<MessengerState>;
     on?(name: string, handler: (detail: unknown) => void): () => void;
     off?(name: string, handler: (detail: unknown) => void): void;
