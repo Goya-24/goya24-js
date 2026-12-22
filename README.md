@@ -370,9 +370,45 @@ get()?.update({ suggestions: ["برای شروع کدوم ساز مناسب‌ت
 | `ready`                           | A promise that resolves once the messenger has booted. It never rejects. |
 | `destroy()`                       | Remove the messenger. `load()` may be called again afterwards.           |
 
-Events: `ready`, `open`, `close`, `unread` (`{ count }`), `error` (`{ reason }`). A listener that throws does not stop the others.
+Events: `ready`, `open`, `close`, `unread` (`{ count }`), `error` (`{ reason }`), `message` (each message of the conversation once: `{ id, conversationId, author, authorName, text, attachments, at }`, `author` being `customer`, `agent` or `human`) and `typing` (`{ typing, name }`, a teammate in your inbox). A listener that throws does not stop the others.
 
 Every call made before the messenger is ready is queued and runs in order once it is.
+
+## Your own chat window (headless)
+
+Want the conversation to look entirely like your site? `connect()` gives you the messenger without its face: no frame and no bubble, only the conversation as events. You draw the list, the composer and the typing dots. The core (`headless.js`) is served by goya24 like the messenger itself, so fixes reach your site without a redeploy. The visitor is the messenger's own on your site, so pages with the messenger and pages with your window share one history.
+
+**JWT (HS256) is the recommended way to prove who is signed in**, the same as for the messenger. Fetch `userToken` from your own authenticated backend and pass it to `connect()`; the headless core sends it as `user.token` on boot. **JWT signing must happen only on your backend** — never put `identity_secret` in client or browser code, a mobile app bundle, a public env var, or a git repository. The legacy HMAC (`user.id` + `user.hash`) still works; if both a JWT and a legacy `user` are given, the JWT wins.
+
+```ts
+import { connect } from "@goya24/messenger";
+
+const chat = await connect({ key: "d24_pk_…", userToken: tokenFromYourServer });
+const conversation = await chat.open(); // the latest open one, or a new one
+
+conversation.on("message", (m) => draw(m)); // each message once
+conversation.on("stream", ({ turnId, text, done }) => drawDraft(turnId, text)); // the answer as it is written
+conversation.on("thinking", ({ active, tool }) => spinner(active));
+conversation.on("typing", ({ typing, name }) => dots(typing, name)); // a teammate
+conversation.on("state", ({ state, replyEta }) => banner(state)); // open, escalated, assigned, closed
+
+input.addEventListener("input", () => conversation.typing()); // sent at most every 2.5s
+form.addEventListener("submit", () => conversation.send(input.value));
+```
+
+Also on the client: `conversations()`, `start()` for a new conversation, `upload(file)` then `send(text, { attachments })`, `identify()`, `logout()` and `disconnect()`. On a conversation: `messages`, `markRead()`, `react(id, "up")`, `rate(5)` and `refresh()`. Attachments come typed by `kind` (product, form, document, contact, link, …). If your workspace lists allowed domains, the page must be one of them. Session replay and co-browsing are not part of headless.
+
+In React:
+
+```tsx
+import { useConversation, useHeadless } from "@goya24/react";
+
+function Support({ userToken }: { userToken: string }) {
+  const { chat, error } = useHeadless({ workspaceKey: "d24_pk_…", userToken });
+  const { messages, draft, thinking, typing, send, typingPulse } = useConversation(chat);
+  // …your own components
+}
+```
 
 ## Browser support
 

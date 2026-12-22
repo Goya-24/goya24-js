@@ -18,7 +18,15 @@ export const DEFAULT_ORIGIN = "https://goya24.com";
 /** Marks the tag this package injected, so `destroy()` removes only its own. */
 const SCRIPT_ATTRIBUTE = "data-goya24-sdk";
 
-const EVENTS: readonly MessengerEvent[] = ["ready", "open", "close", "unread", "error"];
+const EVENTS: readonly MessengerEvent[] = [
+  "ready",
+  "open",
+  "close",
+  "unread",
+  "error",
+  "message",
+  "typing",
+];
 
 type Handler = (detail: unknown) => void;
 
@@ -303,6 +311,8 @@ class MessengerImpl implements Messenger {
         this.state = { ...this.state, unread: typeof data.count === "number" ? data.count : 0 };
         break;
       case "error":
+      case "message":
+      case "typing":
         break;
     }
     this.emit(name, data as MessengerEvents[typeof name]);

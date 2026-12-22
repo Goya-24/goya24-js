@@ -71,10 +71,13 @@ Every field is optional; one you leave out keeps the workspace's choice from _Se
 
 ## Identifying the signed-in customer
 
-**JWT (HS256) is the recommended method.** Pass the token your server signed as `userToken`; it is written on the loader tag as `data-user-token`. `user.token` is also accepted. The legacy HMAC (`user.id` + `user.hash`) still works; if both are given, the JWT wins.
+**JWT (HS256) is the recommended method.** Pass the token your server signed as `userToken`; it is written on the loader tag as `data-user-token`. `user.token` is also accepted. The same `userToken` works on `connect()` for your own chat window. The legacy HMAC (`user.id` + `user.hash`) still works; if both are given, the JWT wins.
 
 ```ts
+import { connect, load } from "@goya24/messenger";
+
 const messenger = load({ key: "d24_pk_…", userToken: tokenFromYourServer });
+const chat = await connect({ key: "d24_pk_…", userToken: tokenFromYourServer });
 
 // On sign-out:
 await messenger.logout();

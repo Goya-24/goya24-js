@@ -1,6 +1,15 @@
 export { load, get, DEFAULT_ORIGIN } from "./messenger";
+export { connect } from "./headless";
 export type {
   Alignment,
+  ConversationEvent,
+  ConversationEvents,
+  ConversationMessage,
+  HeadlessConversation,
+  HeadlessConversationSummary,
+  HeadlessError,
+  HeadlessMessenger,
+  HeadlessOptions,
   Locale,
   Messenger,
   MessengerEvent,

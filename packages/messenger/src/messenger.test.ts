@@ -487,6 +487,31 @@ describe("state and events", () => {
     expect(seen).toEqual(["ready", "unread:2", "open", "close"]);
   });
 
+  it("passes the conversation on: each message and a teammate's typing", () => {
+    const loader = fakeLoader();
+    const messenger = load({ key: "d24_pk_abc" });
+    const heard: unknown[] = [];
+    messenger.on("message", (m) => heard.push(["message", m.id, m.author, m.text]));
+    messenger.on("typing", (t) => heard.push(["typing", t.typing, t.name]));
+    arrive(loader);
+    loader.emit("typing", { typing: true, name: "Sara" });
+    loader.emit("message", {
+      id: "m1",
+      conversationId: "c1",
+      author: "human",
+      authorName: "Sara",
+      text: "Shipped today.",
+      attachments: [],
+      at: null,
+    });
+    loader.emit("typing", { typing: false, name: null });
+    expect(heard).toEqual([
+      ["typing", true, "Sara"],
+      ["message", "m1", "human", "Shipped today."],
+      ["typing", false, null],
+    ]);
+  });
+
   it("tells a late `ready` listener straight away", async () => {
     const loader = fakeLoader();
     const messenger = load({ key: "d24_pk_abc" });

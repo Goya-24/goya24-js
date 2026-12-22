@@ -3,12 +3,24 @@ import { renderToString } from "react-dom/server";
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  ConversationEvent,
+  ConversationMessage,
+  HeadlessConversation,
+  HeadlessMessenger,
+  HeadlessOptions,
   Messenger,
   MessengerEvent,
   MessengerOptions,
   MessengerState,
 } from "@goya24/messenger";
-import { Goya24, Goya24Inline, Goya24Provider, useGoya24 } from "./index";
+import {
+  Goya24,
+  Goya24Inline,
+  Goya24Provider,
+  useConversation,
+  useHeadless,
+  useGoya24,
+} from "./index";
 
 /** A messenger the tests drive by hand, standing in for the core package. */
 function fakeMessenger() {
@@ -45,8 +57,11 @@ function fakeMessenger() {
 const load = vi.fn<(options: MessengerOptions) => Messenger>();
 let messenger: ReturnType<typeof fakeMessenger>;
 
+const connect = vi.fn<(options: HeadlessOptions) => Promise<HeadlessMessenger>>();
+
 vi.mock("@goya24/messenger", () => ({
   load: (options: MessengerOptions) => load(options),
+  connect: (options: HeadlessOptions) => connect(options),
 }));
 
 beforeEach(() => {
@@ -458,5 +473,186 @@ describe("useGoya24() mount and unmount", () => {
     expect(messenger.mount).toHaveBeenCalledWith("#faq-chat", { voice: false });
     screen.getByText("done").click();
     expect(messenger.unmount).toHaveBeenCalledWith();
+  });
+});
+
+/** A conversation the tests drive by hand, standing in for headless.js. */
+function fakeConversation(messages: ConversationMessage[] = []) {
+  const handlers = new Map<ConversationEvent, Set<(detail: unknown) => void>>();
+  const conversation = {
+    id: "c1",
+    state: "open",
+    messages,
+    send: vi.fn(async (text: string) => {
+      const m: ConversationMessage = {
+        id: `m${conversation.messages.length + 1}`,
+        conversationId: "c1",
+        author: "customer",
+        authorName: null,
+        text,
+        attachments: [],
+        at: null,
+      };
+      conversation.emit("message", m);
+      return { message: m, reply: null };
+    }),
+    typing: vi.fn(),
+    markRead: vi.fn(),
+    react: vi.fn(),
+    rate: vi.fn(),
+    refresh: vi.fn(),
+    close: vi.fn(),
+    on: vi.fn((event: ConversationEvent, handler: (detail: never) => void) => {
+      let set = handlers.get(event);
+      if (!set) handlers.set(event, (set = new Set()));
+      set.add(handler as (detail: unknown) => void);
+      return () => set.delete(handler as (detail: unknown) => void);
+    }),
+    emit(event: ConversationEvent, detail: unknown) {
+      if (event === "message")
+        conversation.messages = [...conversation.messages, detail as ConversationMessage];
+      for (const handler of handlers.get(event) ?? []) handler(detail);
+    },
+  };
+  return conversation;
+}
+
+function fakeChat(conversation: ReturnType<typeof fakeConversation>) {
+  return {
+    workspace: { name: "Shop" },
+    agent: { name: "Ava", role: "support" },
+    open: vi.fn(async () => conversation as unknown as HeadlessConversation),
+    start: vi.fn(),
+    conversations: vi.fn(),
+    identify: vi.fn(),
+    upload: vi.fn(),
+    logout: vi.fn(),
+    disconnect: vi.fn(),
+    on: vi.fn(() => () => {}),
+  } as unknown as HeadlessMessenger & { disconnect: ReturnType<typeof vi.fn> };
+}
+
+describe("useHeadless", () => {
+  beforeEach(() => connect.mockReset());
+
+  it("connects once, and lets go of the client on unmount", async () => {
+    const chat = fakeChat(fakeConversation());
+    connect.mockResolvedValue(chat);
+    const { result, unmount } = renderHook(() =>
+      useHeadless({ workspaceKey: "d24_pk_abc", user: { id: "7", hash: "h" } }),
+    );
+    expect(result.current.chat).toBeNull();
+    await act(async () => {});
+    expect(result.current.chat).toBe(chat);
+    expect(connect).toHaveBeenCalledWith({ key: "d24_pk_abc", user: { id: "7", hash: "h" } });
+    unmount();
+    expect(chat.disconnect).toHaveBeenCalled();
+  });
+
+  it("passes userToken through, and reconnects when it changes", async () => {
+    const first = fakeChat(fakeConversation());
+    const second = fakeChat(fakeConversation());
+    connect.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const { result, rerender } = renderHook(
+      ({ userToken }) => useHeadless({ workspaceKey: "d24_pk_abc", userToken }),
+      { initialProps: { userToken: "jwt.one" } },
+    );
+    await act(async () => {});
+    expect(result.current.chat).toBe(first);
+    expect(connect).toHaveBeenCalledWith({ key: "d24_pk_abc", userToken: "jwt.one" });
+
+    rerender({ userToken: "jwt.two" });
+    await act(async () => {});
+    expect(first.disconnect).toHaveBeenCalled();
+    expect(result.current.chat).toBe(second);
+    expect(connect).toHaveBeenLastCalledWith({ key: "d24_pk_abc", userToken: "jwt.two" });
+  });
+
+  it("reconnects when user.token changes", async () => {
+    const first = fakeChat(fakeConversation());
+    const second = fakeChat(fakeConversation());
+    connect.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const { rerender } = renderHook(
+      ({ token }) => useHeadless({ workspaceKey: "d24_pk_abc", user: { token } }),
+      { initialProps: { token: "jwt.one" } },
+    );
+    await act(async () => {});
+    expect(connect).toHaveBeenCalledWith({
+      key: "d24_pk_abc",
+      user: { token: "jwt.one" },
+    });
+
+    rerender({ token: "jwt.two" });
+    await act(async () => {});
+    expect(first.disconnect).toHaveBeenCalled();
+    expect(connect).toHaveBeenLastCalledWith({
+      key: "d24_pk_abc",
+      user: { token: "jwt.two" },
+    });
+  });
+
+  it("gives the refusal back as `error`", async () => {
+    connect.mockRejectedValue(
+      Object.assign(new Error("workspace_not_found"), { code: "workspace_not_found" }),
+    );
+    const { result } = renderHook(() => useHeadless({ workspaceKey: "d24_pk_nope" }));
+    await act(async () => {});
+    expect(result.current.error?.code).toBe("workspace_not_found");
+    expect(result.current.chat).toBeNull();
+  });
+});
+
+describe("useConversation", () => {
+  it("keeps messages, the draft, thinking, typing and state as React state", async () => {
+    const first: ConversationMessage = {
+      id: "m1",
+      conversationId: "c1",
+      author: "agent",
+      authorName: "Ava",
+      text: "Hi!",
+      attachments: [],
+      at: null,
+    };
+    const conversation = fakeConversation([first]);
+    const chat = fakeChat(conversation);
+    const { result, unmount } = renderHook(() => useConversation(chat));
+    await act(async () => {});
+    expect(result.current.messages.map((m) => m.id)).toEqual(["m1"]);
+
+    await act(async () => {
+      await result.current.send("Where is my order?");
+    });
+    expect(conversation.send).toHaveBeenCalledWith("Where is my order?", undefined);
+    expect(result.current.messages.map((m) => m.text)).toEqual(["Hi!", "Where is my order?"]);
+
+    act(() => conversation.emit("thinking", { active: true, kind: "tool", tool: "track_order" }));
+    expect(result.current.thinking).toEqual({ kind: "tool", tool: "track_order" });
+    act(() => conversation.emit("stream", { turnId: "t1", text: "It ships", done: false }));
+    expect(result.current.draft).toEqual({ turnId: "t1", text: "It ships" });
+    act(() => {
+      conversation.emit("thinking", { active: false, kind: null, tool: null });
+      conversation.emit("message", { ...first, id: "m3", text: "It ships today." });
+    });
+    expect(result.current.draft).toBeNull();
+    expect(result.current.thinking).toBeNull();
+    expect(result.current.messages.at(-1)?.text).toBe("It ships today.");
+
+    act(() => conversation.emit("typing", { typing: true, name: "Sara" }));
+    expect(result.current.typing).toEqual({ name: "Sara" });
+    act(() => conversation.emit("typing", { typing: false, name: null }));
+    expect(result.current.typing).toBeUndefined();
+    act(() => conversation.emit("state", { state: "assigned", replyEta: 60 }));
+    expect(result.current.state).toEqual({ state: "assigned", replyEta: 60 });
+
+    result.current.typingPulse();
+    expect(conversation.typing).toHaveBeenCalled();
+    unmount();
+    expect(conversation.close).toHaveBeenCalled();
+  });
+
+  it("waits for a client", () => {
+    const { result } = renderHook(() => useConversation(null));
+    expect(result.current.conversation).toBeNull();
+    expect(result.current.messages).toEqual([]);
   });
 });

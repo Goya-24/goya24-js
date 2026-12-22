@@ -1,7 +1,7 @@
 import * as react from 'react';
 import { HTMLAttributes, ReactNode } from 'react';
-import { MessengerOptions, User, UpdateOptions, MountTarget, MessengerLook } from '@goya24/messenger';
-export { Alignment, Locale, Messenger, MessengerEvent, MessengerEvents, MessengerLook, MessengerOptions, MessengerState, MountTarget, Theme, UpdateOptions, User } from '@goya24/messenger';
+import { MessengerOptions, User, UpdateOptions, MountTarget, MessengerLook, HeadlessConversation, ConversationMessage, HeadlessMessenger } from '@goya24/messenger';
+export { Alignment, ConversationEvent, ConversationEvents, ConversationMessage, HeadlessConversation, HeadlessError, HeadlessMessenger, HeadlessOptions, Locale, Messenger, MessengerEvent, MessengerEvents, MessengerLook, MessengerOptions, MessengerState, MountTarget, Theme, UpdateOptions, User } from '@goya24/messenger';
 
 interface Goya24Props extends Omit<MessengerOptions, "key"> {
     /** The workspace's public key, from Settings → Install. */
@@ -101,5 +101,87 @@ declare function Goya24Inline({ look, height, style, ...rest }: Goya24InlineProp
  * ```
  */
 declare function useGoya24(): Goya24Handle;
+interface UseHeadlessOptions {
+    /** The workspace's public key, from Settings → Install. */
+    workspaceKey: string;
+    /** Where the messenger is served from. Defaults to `https://goya24.com`. */
+    origin?: string;
+    /**
+     * The signed-in customer. Prefer a JWT (`userToken`, or `user.token`).
+     * The legacy HMAC (`id` + `hash`) still proves the id alone.
+     *
+     * Sign on your server. Never put the signing key in browser code.
+     */
+    user?: User;
+    /**
+     * A JWT (HS256) your server signed for the signed-in customer. Takes
+     * precedence over the legacy HMAC `user` (`id` + `hash`) and over
+     * `user.token`. Changing it reconnects.
+     *
+     * Sign it on your server with the key from Settings → Install. Never
+     * put that key in browser or app-bundle code.
+     */
+    userToken?: string;
+}
+/**
+ * Connect a visitor for your own chat window (no frame, no bubble). Renders
+ * nothing; hand `chat` to `useConversation`. Reconnects when the key, the
+ * origin, the signed-in user's id, or the JWT (`userToken` / `user.token`)
+ * changes.
+ */
+declare function useHeadless(options: UseHeadlessOptions): {
+    chat: HeadlessMessenger | null;
+    error: (Error & {
+        code?: string;
+    }) | null;
+};
+interface UseConversation {
+    /** The open conversation, once it is. */
+    conversation: HeadlessConversation | null;
+    /** The messages so far, oldest first. */
+    messages: ConversationMessage[];
+    /** The assistant's answer while it is being written, or null. */
+    draft: {
+        turnId: string;
+        text: string;
+    } | null;
+    /** The assistant is working (a tool's name at most). */
+    thinking: {
+        kind: string | null;
+        tool: string | null;
+    } | null;
+    /** A teammate is writing: their name (or null when unnamed); undefined when nobody is. */
+    typing: {
+        name: string | null;
+    } | undefined;
+    /** `open`, `escalated`, `assigned` or `closed`, and the expected wait for a person in seconds. */
+    state: {
+        state: string;
+        replyEta: number | null;
+    };
+    /** The last error event (`turn_failed`) or refusal. */
+    error: {
+        code: string;
+    } | null;
+    send: (text: string, options?: {
+        attachments?: Array<{
+            key: string;
+            name?: string;
+        }>;
+    }) => Promise<void>;
+    /** Call from the input's onChange. */
+    typingPulse: () => void;
+}
+/**
+ * The conversation as React state: messages, the answer as it is written,
+ * thinking, a teammate typing, its state — and `send`. Opens the one named,
+ * else the visitor's latest open one, else a new one.
+ *
+ * ```tsx
+ * const { chat } = useHeadless({ workspaceKey: "d24_pk_…", userToken });
+ * const { messages, draft, typing, send, typingPulse } = useConversation(chat);
+ * ```
+ */
+declare function useConversation(chat: HeadlessMessenger | null, conversationId?: string): UseConversation;
 
-export { Goya24, type Goya24Handle, Goya24Inline, type Goya24InlineProps, type Goya24Props, Goya24Provider, useGoya24 };
+export { Goya24, type Goya24Handle, Goya24Inline, type Goya24InlineProps, type Goya24Props, Goya24Provider, type UseConversation, type UseHeadlessOptions, useConversation, useHeadless, useGoya24 };

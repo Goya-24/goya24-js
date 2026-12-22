@@ -59,7 +59,14 @@
     {
       "name": "@goya24/messenger (esm, gzip)",
       "path": "packages/messenger/dist/index.js",
+      "import": "{ load, get }",
       "limit": "2.5 kB"
+    },
+    {
+      "name": "@goya24/messenger connect() (esm, gzip)",
+      "path": "packages/messenger/dist/index.js",
+      "import": "{ connect }",
+      "limit": "1.5 kB"
     },
     {
       "name": "@goya24/react (esm, gzip)",

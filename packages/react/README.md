@@ -33,7 +33,7 @@ function SupportButton() {
 
 The package is a client module (`"use client"`), so it drops straight into a Next.js App Router layout. Props mirror the core's options (`origin`, `locale`, `theme`, `alignment`, `padding`, `launcher`, `user`, `userToken`) plus `onReady`, `onOpen`, `onClose`, `onUnread(count)` and `onError(reason)`. Changing `user` after mount announces the new person as a claim; a proven identity has to be present at mount. Changing `userToken` reloads the messenger so the new JWT is there at boot.
 
-**JWT (HS256) is the recommended way to prove who is signed in.** Fetch `userToken` from your backend and pass it to `<Goya24>` or `<Goya24Provider>`. On sign-out, `useGoya24().logout()` ends the verified session. The legacy HMAC (`user.id` + `user.hash`) still works.
+**JWT (HS256) is the recommended way to prove who is signed in.** Fetch `userToken` from your backend and pass it to `<Goya24>` or `<Goya24Provider>`. On sign-out, `useGoya24().logout()` ends the verified session. The legacy HMAC (`user.id` + `user.hash`) still works. For your own chat window, pass the same `userToken` to `useHeadless()`; changing it reconnects.
 
 ```tsx
 <Goya24Provider workspaceKey="d24_pk_…" userToken={tokenFromYourServer}>

@@ -12,11 +12,12 @@ export type Alignment = "left" | "right";
 /**
  * Who is signed in on your site.
  *
- * The recommended proof is a JWT (`userToken` on `load()`, or `token` here):
- * your server signs it with the signing key from Settings → Install, and
- * every field in a valid token is stored as verified. The legacy HMAC
- * (`id` + `hash`) still proves the id alone. Without either, the details
- * are sent as a **claim** — useful, but the inbox marks it as one.
+ * The recommended proof is a JWT (`userToken` on `load()` / `connect()`, or
+ * `token` here): your server signs it with the signing key from Settings →
+ * Install, and every field in a valid token is stored as verified. The
+ * legacy HMAC (`id` + `hash`) still proves the id alone. Without either,
+ * the details are sent as a **claim** — useful, but the inbox marks it as
+ * one.
  *
  * Sign on your server. Never put the signing key in browser code.
  */
@@ -26,7 +27,7 @@ export interface User {
   /**
    * A JWT (HS256) your server signed for this customer. The loader reads
    * `token` inside `data-user` when `data-user-token` is not set; prefer
-   * `userToken` on `load()`.
+   * `userToken` on `load()` or `connect()`.
    */
   token?: string;
   /**
@@ -178,12 +179,38 @@ export interface MessengerState {
   inline: boolean;
 }
 
+/**
+ * One message of the conversation, as your code is given it: what the visitor
+ * can see, nothing only your team sees.
+ */
+export interface ConversationMessage {
+  id: string;
+  /** The conversation it belongs to; null only before the first message made one. */
+  conversationId: string | null;
+  /** `"customer"` (the visitor), `"agent"` (the AI assistant) or `"human"` (a teammate). */
+  author: "customer" | "agent" | "human" | (string & {});
+  authorName: string | null;
+  /** Markdown. */
+  text: string;
+  /**
+   * Cards under the text, each with a `kind` (`"product"`, `"form"`,
+   * `"document"`, `"contact"`, `"link"`, …) for you to draw as you like.
+   */
+  attachments: Array<{ kind: string; [field: string]: unknown }>;
+  /** ISO time. */
+  at: string | null;
+}
+
 export interface MessengerEvents {
   ready: Record<string, never>;
   open: Record<string, never>;
   close: Record<string, never>;
   unread: { count: number };
   error: { reason: string };
+  /** A message arrived or was sent — each once: the visitor's, the assistant's, a teammate's. */
+  message: ConversationMessage;
+  /** A teammate in your inbox started or stopped writing. */
+  typing: { typing: boolean; name: string | null };
 }
 
 export type MessengerEvent = keyof MessengerEvents;
@@ -262,6 +289,11 @@ export interface Messenger {
  * @internal
  */
 export interface LoaderApi {
+  connect?(options: {
+    key: string;
+    origin: string;
+    user?: Record<string, unknown> | undefined;
+  }): Promise<unknown>;
   identify(data: Record<string, unknown>): void;
   destroy(): void;
   open?(): void;
@@ -281,4 +313,136 @@ declare global {
     dastyar24?: LoaderApi;
     __dastyar24Loaded?: boolean;
   }
+}
+
+// ── headless: your own chat window ─────────────────────────────────────────
+
+export interface HeadlessOptions {
+  /** The workspace's public key, from Settings → Install. Looks like `d24_pk_…`. */
+  key: string;
+  /** Where the messenger is served from. Defaults to `https://goya24.com`. */
+  origin?: string;
+  /**
+   * The signed-in customer. Prefer a JWT (`userToken`, or `user.token`):
+   * every field in a valid token is stored as verified. The legacy HMAC
+   * (`id` + `hash`) still proves the id alone and remains backward
+   * compatible. Without either, the details are a claim.
+   *
+   * Sign on your server. Never put the signing key in browser code.
+   */
+  user?: User;
+  /**
+   * A JWT (HS256) your server signed for the signed-in customer. Forwarded
+   * to the headless core as `user.token`. Takes precedence over the legacy
+   * HMAC `user` (`id` + `hash`) and over `user.token`.
+   *
+   * Sign it on your server with the key from Settings → Install. Never
+   * put that key in browser or app-bundle code.
+   */
+  userToken?: string;
+}
+
+/** A conversation's events (`conversation.on(name, handler)`). */
+export interface ConversationEvents {
+  /** A message, once, whichever way it arrived. */
+  message: ConversationMessage;
+  /** A message changed in place: its link cards were read, a teammate edited it. */
+  "message:updated": ConversationMessage;
+  /** A teammate took a message back. */
+  "message:deleted": { id: string };
+  /**
+   * The assistant's answer as it is written: the whole text so far each
+   * time. The finished answer follows as `message`; draw that and drop this
+   * turn's draft.
+   */
+  stream: { turnId: string; text: string; done: boolean };
+  /** The assistant is working — a tool's name at most, never content. */
+  thinking: { active: boolean; kind: string | null; tool: string | null };
+  /** A teammate started or stopped writing. */
+  typing: { typing: boolean; name: string | null };
+  /** `open`, `escalated` or `assigned` (a person will answer; `replyEta` in seconds or null), `closed`. */
+  state: { state: string; replyEta: number | null };
+  /** `turn_failed`: no answer came for the last message. */
+  error: { code: string };
+}
+
+export type ConversationEvent = keyof ConversationEvents;
+
+export interface HeadlessConversation {
+  /** Null until the first message is sent: the conversation is made then. */
+  readonly id: string | null;
+  readonly state: string;
+  /** The messages so far, oldest first. Up to date before each event fires. */
+  readonly messages: ConversationMessage[];
+  /** Send the visitor's words, and files from `upload()`. */
+  send(
+    text: string,
+    options?: { attachments?: Array<{ key: string; name?: string }> },
+  ): Promise<{ message: ConversationMessage | null; reply: ConversationMessage | null }>;
+  /** Call on every keystroke: sent at most every 2.5s, only while the line is up. */
+  typing(): void;
+  /** The visitor has these on screen (all the replies when left out). */
+  markRead(ids?: string[]): Promise<void>;
+  react(messageId: string, reaction: "up" | "down" | null): Promise<void>;
+  /** Rate the conversation, 1 to 5. */
+  rate(score: number, comment?: string): Promise<void>;
+  /** Read the thread back; what was missed arrives as `message` events. */
+  refresh(): Promise<void>;
+  on<E extends ConversationEvent>(
+    event: E,
+    handler: (detail: ConversationEvents[E]) => void,
+  ): Unsubscribe;
+  /** Stop listening. The conversation stays on the server. */
+  close(): void;
+}
+
+export interface HeadlessConversationSummary {
+  id: string;
+  state: string;
+  subject: string | null;
+  at: string | null;
+  messages: ConversationMessage[];
+}
+
+export interface HeadlessMessenger {
+  /**
+   * The workspace as Settings → Messenger has it (name, colours, greeting,
+   * starting questions, whether attachments are on), for a window that wants
+   * to follow it.
+   */
+  readonly workspace: { name: string; [setting: string]: unknown };
+  readonly agent: { name: string; role: string; avatarUrl?: string | null };
+  /** The visitor as the server has them after boot (id, name, verified fields, …). */
+  readonly contact: Record<string, unknown>;
+  /** The visitor's conversations, newest first. */
+  conversations(): Promise<HeadlessConversationSummary[]>;
+  /** The conversation named, else the latest open one, else a new one. One at a time. */
+  open(conversationId?: string): Promise<HeadlessConversation>;
+  /** A new conversation, made when its first message is sent. */
+  start(): HeadlessConversation;
+  /**
+   * More about the visitor, as a claim. A proven identity goes in
+   * `connect({ userToken })` (or the legacy `connect({ user })`).
+   */
+  identify(user: Omit<User, "id" | "hash" | "token">): Promise<void>;
+  /** A file for `send(text, { attachments: [file] })`. */
+  upload(
+    file: Blob,
+    name?: string,
+  ): Promise<{ key: string; name: string; [field: string]: unknown }>;
+  /** The person signed out: forget this visitor in this browser and close the line. */
+  logout(): void;
+  /** Close the live line; the visitor and conversations stay. */
+  disconnect(): void;
+  /** `connected`, `disconnected` (it retries) or `refused` (an origin the workspace does not allow). */
+  on(
+    event: "connection",
+    handler: (detail: { status: "connected" | "disconnected" | "refused" }) => void,
+  ): Unsubscribe;
+}
+
+/** A refusal from the server or the line, by name: `workspace_not_found`, `identity_required`, … */
+export interface HeadlessError extends Error {
+  code: string;
+  status: number;
 }
